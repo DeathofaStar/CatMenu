@@ -275,7 +275,7 @@ bigger or smaller with **A- / A+**.
 ```
 
 - **Everything Free** shows the normal prices, but keeps your purse at 99,999 gold and refunds whatever you spend.
-  Your real gold comes back when you switch it off. Switch it off before you quit.
+  Your real gold comes back when you switch it off.
 - Adding **other races'** cards, relics or buildings turns on the game's own *Mixed Blood* rule for that run.
   That's what stops the game deleting them.
 - **Blueprints and overhauls** take effect from the next fight. Overhaul tiers above 1 are a mod extra that
