@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>CatMenu</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Dumper/**;dumper/**;dumper_out/**;bin/**;obj/**</DefaultItemExcludes>
+    <GameDir>/home/kuro/.local/share/Steam/steamapps/common/Procession Engine</GameDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(GameDir)/BepInEx/core/*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(GameDir)/BepInEx/interop/*.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Fail with a readable message instead of dozens of CS0246 errors -->
+  <Target Name="CheckBepInEx" BeforeTargets="ResolveAssemblyReferences;CoreCompile">
+    <Error Condition="!Exists('$(GameDir)/BepInEx/core/BepInEx.Unity.IL2CPP.dll')"
+           Text="BepInEx IL2CPP is not installed at: $(GameDir)/BepInEx/core  (expected BepInEx.Unity.IL2CPP.dll). Install BepInEx 6 IL2CPP into the game folder first." />
+    <Error Condition="!Exists('$(GameDir)/BepInEx/interop/TugOfWar.Runtime.dll')"
+           Text="Game interop DLL (TugOfWar.Runtime.dll) not found at: $(GameDir)/BepInEx/interop. Launch the game once with BepInEx installed (see launch option) and wait for the first-run setup to finish." />
+  </Target>
+
+</Project>
