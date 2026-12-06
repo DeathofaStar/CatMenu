@@ -1,3 +1,7 @@
+
+NOTE:  THIS IS PROVIDED AS IS.  I AM NOT RESPONSIBLE FOR ANYTHING THAT HAPPENS TO YOUR GAME OR YOUR SAVES!
+
+
 ```
  ▄████▄   ▄▄▄     ▄▄▄█████▓    ███▄ ▄███▓▓█████  ███▄    █  █    ██
 ▒██▀ ▀█  ▒████▄   ▓  ██▒ ▓▒   ▓██▒▀█▀ ██▒▓█   ▀  ██ ▀█   █  ██  ▓██▒
