@@ -10,7 +10,7 @@ namespace ProcessionDevMenu
 {
     /// <summary>
     /// Writes the fields / properties / methods of the game's classes to text files, so no external
-    /// dump tool is needed. Output goes to BepInEx/ProcessionDevMenu_dump/
+    /// dump tool is needed. Output goes to BepInEx/CatMenu_dump/
     /// </summary>
     public static class Dumper
     {
@@ -45,7 +45,7 @@ namespace ProcessionDevMenu
         // Whole namespaces where we take every top-level class (not sub-namespaces).
         static readonly string[] TopLevelNamespaces = { "TugOfWar.Run.", "TugOfWar.Run.Custom." };
 
-        static string OutDir => Path.Combine(Paths.BepInExRootPath, "ProcessionDevMenu_dump");
+        static string OutDir => Path.Combine(Paths.BepInExRootPath, "CatMenu_dump");
 
         public static string KeyFile => Path.Combine(OutDir, "key_classes.txt");
         public static string KeyFile2 => Path.Combine(OutDir, "key_classes_2.txt");

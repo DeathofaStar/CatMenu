@@ -51,6 +51,8 @@ namespace ProcessionDevMenu
 
         static void WriteAll(string path, IEnumerable<string> lines)
         {
+            // One untouched copy of the game's file, made the first time the mod ever changes it.
+            try { string bak = path + ".catmenu-backup"; if (!File.Exists(bak)) File.Copy(path, bak); } catch { }
             string tmp = path + ".catmenu.tmp";
             File.WriteAllLines(tmp, lines);
             File.Copy(tmp, path, true);

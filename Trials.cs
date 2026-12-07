@@ -54,7 +54,7 @@ namespace ProcessionDevMenu
         public static int Pending;
 
         static readonly Dictionary<string, int> _runs = new Dictionary<string, int>();
-        static string FilePath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "ProcessionDevMenu_trials.txt");
+        static string FilePath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "CatMenu_trials.txt");
         static bool _newRunPending;
 
         public static void Load(ConfigFile cfg)
@@ -195,7 +195,6 @@ namespace ProcessionDevMenu
         public static void Tick()
         {
             try { UpdateLock(); } catch (Exception e) { Game.Warn("Trial lock", e); }
-            try { ChronicleStore.Tick(); } catch (Exception e) { Game.Warn("Chronicle store", e); }
             if (!_newRunPending) return;
             var r = Game.Run;
             if (r == null || string.IsNullOrEmpty(Game.CurrentRunId)) return;

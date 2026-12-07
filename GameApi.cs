@@ -104,6 +104,9 @@ namespace ProcessionDevMenu
         /// <summary>Called every frame from the menu object (main thread).</summary>
         public static void Tick()
         {
+            // Chronicle clean-up must also run with no run loaded (main menu, run just ended).
+            try { ChronicleStore.Tick(); } catch (Exception e) { Warn("Chronicle store", e); }
+
             var r = Run;
             if (r == null) { _realGold = -1; CurrentRunId = ""; _supplyLock = -1f; return; }
 
@@ -1373,7 +1376,7 @@ namespace ProcessionDevMenu
     public static class Overhauls
     {
         static readonly Dictionary<string, int> _tiers = new Dictionary<string, int>();
-        static string FilePath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "ProcessionDevMenu_overhauls.txt");
+        static string FilePath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "CatMenu_overhauls.txt");
         public const int MaxTier = 99;
 
         static string Key(string runId, string catalogId) => runId + "|" + catalogId;

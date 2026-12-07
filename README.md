@@ -106,7 +106,7 @@ NOTE:  THIS IS PROVIDED AS IS.  I AM NOT RESPONSIBLE FOR ANYTHING THAT HAPPENS T
 ║  Name ......... Cat Menu                                             ║
 ║  Game ......... Procession Engine (Steam)                            ║
 ║  Type ......... BepInEx 6 IL2CPP plugin                              ║
-║  Version ...... 0.10.2                                               ║
+║  Version ...... 0.10.3                                               ║
 ║  Platform ..... Windows, or Linux through Proton                     ║
 ║  File ......... CatMenu.dll (one file, drop it in and go)            ║
 ║  Players ...... SiNGLE PLAYER ONLY (Desync in Co-op)                 ║
@@ -146,9 +146,8 @@ Open a terminal in the `CatMenu` folder (the one with `CatMenu.csproj`) and run 
 ### Uninstall
 
 Delete `BepInEx/plugins/CatMenu.dll`. Your saves are untouched: the game only ever saw normal Trial 1-10 runs.
-The mod's own files are in `BepInEx/config/`: `dev.local.procession.devmenu.cfg`, the `ProcessionDevMenu_*.txt`
-files and the `CatMenu_*` files (`CatMenu_modded_chronicle.jsonl` holds your modded Chronicle runs; keep it if you
-might reinstall). Delete them for a clean start.
+The mod's own files are in `BepInEx/config/`: `CatMenu.cfg` and the `CatMenu_*` files
+(`CatMenu_modded_chronicle.jsonl` holds your modded Chronicle runs; keep it if you might reinstall). Delete them for a clean start.
 
 ```
 ░▒▓█▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█▓▒░

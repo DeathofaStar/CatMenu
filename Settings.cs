@@ -163,7 +163,7 @@ namespace ProcessionDevMenu
         // ------------------------------------------------------------------ presets
 
         public static readonly SortedDictionary<string, string> Presets = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        static string PresetPath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "ProcessionDevMenu_presets.txt");
+        static string PresetPath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "CatMenu_presets.txt");
 
         static void LoadPresets()
         {

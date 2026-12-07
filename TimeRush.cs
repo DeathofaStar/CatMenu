@@ -89,7 +89,7 @@ namespace ProcessionDevMenu
         // ------------------------------------------------------------------ the timer for each run (survives reloads)
 
         static readonly Dictionary<string, double> _times = new Dictionary<string, double>();
-        static string TimesPath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "ProcessionDevMenu_timer.txt");
+        static string TimesPath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "CatMenu_timer.txt");
         static float _timesSaveAt;
 
         static void LoadTimes()

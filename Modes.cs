@@ -359,7 +359,7 @@ namespace ProcessionDevMenu
         static bool _descsWarm;
         static float _pendingAt, _mapNext;
         public static int FightNodeId = int.MinValue;
-        static string FilePath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "ProcessionDevMenu_conditions.txt");
+        static string FilePath => System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "CatMenu_conditions.txt");
 
         static string SettingsHash() => $"T{Trials.Level}|{CondMode}|{RandMin}|{RandMax}|{AllowDupes}|{IncludeBoss}|{string.Join(",", Picked)}";
 

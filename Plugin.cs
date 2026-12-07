@@ -8,10 +8,36 @@ using UnityEngine;
 
 namespace ProcessionDevMenu
 {
-    [BepInPlugin(Guid, "Cat Menu by Tiamavri", "0.10.2")]
+    [BepInPlugin(Guid, "Cat Menu by Tiamavri", "0.10.3")]
     public class Plugin : BasePlugin
     {
-        public const string Guid = "dev.local.procession.devmenu";
+        public const string Guid = "CatMenu";   // config file: BepInEx/config/CatMenu.cfg
+
+        /// <summary>
+        /// Older versions wrote their files as ProcessionDevMenu_* and dev.local.procession.devmenu.cfg. They are renamed to
+        /// CatMenu_* / CatMenu.cfg once, before anything opens them, so all settings and records carry over.
+        /// </summary>
+        static Plugin()
+        {
+            try
+            {
+                string cfg = BepInEx.Paths.ConfigPath;
+                void Move(string from, string to)
+                {
+                    try
+                    {
+                        if (System.IO.File.Exists(from) && !System.IO.File.Exists(to)) System.IO.File.Move(from, to);
+                        else if (System.IO.Directory.Exists(from) && !System.IO.Directory.Exists(to)) System.IO.Directory.Move(from, to);
+                    }
+                    catch { }
+                }
+                Move(System.IO.Path.Combine(cfg, "dev.local.procession.devmenu.cfg"), System.IO.Path.Combine(cfg, "CatMenu.cfg"));
+                foreach (var f in System.IO.Directory.GetFiles(cfg, "ProcessionDevMenu_*"))
+                    Move(f, System.IO.Path.Combine(cfg, "CatMenu_" + System.IO.Path.GetFileName(f).Substring("ProcessionDevMenu_".Length)));
+                Move(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "ProcessionDevMenu_dump"), System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "CatMenu_dump"));
+            }
+            catch { }
+        }
         public static ManualLogSource Logger;
         public static ConfigFile Cfg;
 

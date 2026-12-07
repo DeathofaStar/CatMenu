@@ -1513,7 +1513,7 @@ namespace ProcessionDevMenu
             y += 40;
 
             Ui.Header(new Rect(right.x, y, right.width, 22), "Class dumps (for wiring)"); y += 28;
-            Ui.Label(new Rect(right.x, y, right.width, 22), "Saved in BepInEx/ProcessionDevMenu_dump/", Ui.Faint); y += 26;
+            Ui.Label(new Rect(right.x, y, right.width, 22), "Saved in BepInEx/CatMenu_dump/", Ui.Faint); y += 26;
             if (Ui.Button(new Rect(right.x, y, right.width, 26), "Write key_classes.txt")) { Dumper.DumpKeyClasses(); Toast("Wrote key_classes.txt"); }
             y += 30;
             if (Ui.Button(new Rect(right.x, y, right.width, 26), "Write key_classes_2.txt")) { Dumper.DumpKeyClasses2(); Toast("Wrote key_classes_2.txt"); }
