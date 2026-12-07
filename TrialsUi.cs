@@ -298,9 +298,35 @@ namespace ProcessionDevMenu
                     foreach (var r in recs) if (!all.Any(a => a.Pointer == r.Pointer)) all.Add(r);
                 }
                 recs.Clear();
-                foreach (var r in all) if (IsModded(r) == ModdedView) recs.Add(r);
+                int runs = 0, wins = 0;
+                foreach (var r in all)
+                {
+                    if (IsModded(r) != ModdedView) continue;
+                    recs.Add(r);
+                    runs++;
+                    try { if (r.Victory) wins++; } catch { }
+                }
+                FixHeaderCount(s, runs, wins);
             }
             catch (Exception e) { Game.Warn("Chronicle filter", e); }
+        }
+
+        static readonly Regex HeaderRx = new Regex(@"\d+(\s+runs?\s*\S\s*)\d+(\s+victor)", RegexOptions.IgnoreCase);
+
+        /// <summary>The "N runs · N victories" line next to CHRONICLE counts only the runs in the current view (normal or MOD).</summary>
+        static void FixHeaderCount(RunHistoryScreen s, int runs, int wins)
+        {
+            try
+            {
+                foreach (var t in s.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                {
+                    string txt = t.text;
+                    if (string.IsNullOrEmpty(txt) || !HeaderRx.IsMatch(txt)) continue;
+                    string n = HeaderRx.Replace(txt, m => runs + m.Groups[1].Value + wins + m.Groups[2].Value, 1);
+                    if (n != txt) t.text = n;
+                }
+            }
+            catch (Exception e) { Game.Warn("Chronicle run count", e); }
         }
 
         public static void Forget(RunHistoryScreen s) { try { _all.Remove(s.Pointer); } catch { } }
@@ -316,13 +342,58 @@ namespace ProcessionDevMenu
             catch (Exception e) { Game.Warn("Chronicle row", e); }
         }
 
+        /// <summary>
+        /// The detail line (RACE | TRIAL | DATE) is laid out once by the game for the original text. After the trial text
+        /// gets longer, the pieces are moved apart again with the game's own spacing so nothing overlaps.
+        /// </summary>
+        static void Reflow(RectTransform row)
+        {
+            try
+            {
+                var kids = new List<RectTransform>();
+                for (int i = 0; i < row.childCount; i++)
+                {
+                    var c = row.GetChild(i).TryCast<RectTransform>();
+                    if (c != null && c.gameObject.activeSelf) kids.Add(c);
+                }
+                if (kids.Count < 2) return;
+                // a layout group does it for us
+                var lg = row.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                if (lg != null)
+                {
+                    foreach (var k in kids) { var t = k.GetComponent<TMPro.TMP_Text>(); if (t != null) SetWidth(k, Math.Max(k.rect.width, t.GetPreferredValues(t.text).x)); }
+                    UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(row);
+                    return;
+                }
+                kids.Sort((a, b) => Left(a).CompareTo(Left(b)));
+                float gap = float.MaxValue;
+                for (int i = 0; i < kids.Count - 1; i++) gap = Math.Min(gap, Math.Max(0, Left(kids[i + 1]) - Right(kids[i])));
+                if (gap == float.MaxValue || gap > 40) gap = 12;
+                float x = Left(kids[0]);
+                foreach (var k in kids)
+                {
+                    var t = k.GetComponent<TMPro.TMP_Text>();
+                    float w = k.rect.width;
+                    if (t != null)
+                    {
+                        float need = t.GetPreferredValues(t.text).x + 2;
+                        if (need > w) { SetWidth(k, need); w = need; }
+                    }
+                    var lp = k.localPosition;
+                    k.localPosition = new Vector3(x + k.pivot.x * w, lp.y, lp.z);
+                    x += w + gap;
+                }
+            }
+            catch (Exception e) { Game.Warn("Chronicle detail layout", e); }
+        }
+
         public static void AfterSetDetail(RunHistoryScreen s, RunTelemetry.Record rec)
         {
             try
             {
                 string id = rec?.RunId;
                 if (s._detailTitle != null) Relabel(s._detailTitle.transform.parent?.gameObject, id);
-                if (s._detailChips != null) Relabel(s._detailChips.gameObject, id);
+                if (s._detailChips != null) { Relabel(s._detailChips.gameObject, id); Reflow(s._detailChips); }
                 if (s._detailContent != null) Relabel(s._detailContent.gameObject, id);
             }
             catch (Exception e) { Game.Warn("Chronicle detail", e); }
