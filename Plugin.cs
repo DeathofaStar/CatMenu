@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace ProcessionDevMenu
 {
-    [BepInPlugin(Guid, "Cat Menu by Tiamavri", "0.10.6")]
+    [BepInPlugin(Guid, "Cat Menu by Tiamavri (co-op test)", "0.10.6.1")]
     public class Plugin : BasePlugin
     {
         public const string Guid = "CatMenu";   // config file: BepInEx/config/CatMenu.cfg
@@ -59,6 +59,7 @@ namespace ProcessionDevMenu
                 if (!System.IO.File.Exists(Dumper.KeyFile3)) Dumper.DumpKeyClasses3();
                 if (!System.IO.File.Exists(Dumper.KeyFile4)) Dumper.DumpKeyClasses4();
                 if (!System.IO.File.Exists(Dumper.KeyFile5)) Dumper.DumpKeyClasses5();
+                if (!System.IO.File.Exists(Dumper.KeyFile6)) Dumper.DumpKeyClasses6();
             }
             Cheats.LoadSettings(Config);
             Modes.Load(Config);

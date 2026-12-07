@@ -1523,6 +1523,8 @@ namespace ProcessionDevMenu
             if (Ui.Button(new Rect(right.x, y, right.width, 26), "Write key_classes_4.txt (events, conditions)")) { Dumper.DumpKeyClasses4(); Toast("Wrote key_classes_4.txt"); }
             y += 30;
             if (Ui.Button(new Rect(right.x, y, right.width, 26), "Write key_classes_5.txt (trials, chronicle, walls)", true, Ui.Yellow)) { Dumper.DumpKeyClasses5(); Toast("Wrote key_classes_5.txt"); }
+            y += 30;
+            if (Ui.Button(new Rect(right.x, y, right.width, 26), "Write key_classes_6.txt (co-op, networking)", true, Ui.Yellow)) { Dumper.DumpKeyClasses6(); Toast("Wrote key_classes_6.txt"); }
             y += 40;
 
             Ui.Header(new Rect(right.x, y, right.width, 22), "Lists"); y += 28;

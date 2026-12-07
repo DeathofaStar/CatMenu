@@ -199,6 +199,70 @@ namespace ProcessionDevMenu
             catch (Exception e) { Plugin.Logger.LogWarning("[Dump] wall members: " + e.Message); }
         }
 
+        // ---- set 6: co-op / networking (for making modded trials and modes work in co-op)
+
+        public static string KeyFile6 => Path.Combine(OutDir, "key_classes_6.txt");
+
+        static readonly HashSet<string> Exact6 = new HashSet<string>
+        {
+            "TugOfWar.Bootstrap.GameDirector", "TugOfWar.Run.RunState", "TugOfWar.Run.RunSave", "TugOfWar.Map.MapNode",
+            "TugOfWar.Battle.BattleController",
+        };
+
+        static bool IsKey6(Type t)
+        {
+            var n = t.FullName;
+            if (n == null || IsJunk(n)) return false;
+            var top = n.Split('+')[0];
+            if (Exact6.Contains(top)) return true;
+            if (!top.StartsWith("TugOfWar.")) return false;
+            foreach (var w in new[] { "Coop", "Lockstep", "Session", "Party", "Lobby", "Net", "Steam", "Relay", "Peer", "Transport",
+                                      "Message", "Packet", "Wire", "Agree", "Seam", "FightCommand", "Sync", "Host", "Guest", "Seat", "Presence" })
+                if (top.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        public static void DumpKeyClasses6()
+        {
+            Write(KeyFile6, IsKey6);
+            try
+            {
+                var sb = new StringBuilder();
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    string an = a.GetName().Name;
+                    bool game = an.StartsWith("TugOfWar"), steam = an.IndexOf("Steam", StringComparison.OrdinalIgnoreCase) >= 0 || an.IndexOf("Facepunch", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!game && !steam) continue;
+                    Type[] types;
+                    try { types = a.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types.Where(x => x != null).ToArray(); }
+                    foreach (var t in types)
+                    {
+                        if (t?.FullName == null || IsJunk(t.FullName)) continue;
+                        // Steam: only the networking / lobby / P2P parts
+                        if (steam && !game)
+                        {
+                            var fn = t.FullName;
+                            if (fn.IndexOf("Network", StringComparison.OrdinalIgnoreCase) < 0 && fn.IndexOf("Matchmaking", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                fn.IndexOf("Lobby", StringComparison.OrdinalIgnoreCase) < 0 && fn.IndexOf("P2P", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            try { DumpOne(sb, t); } catch { }
+                            continue;
+                        }
+                        // game: every send / receive style method anywhere
+                        foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                        {
+                            string mn = m.Name;
+                            if (mn.StartsWith("get_") || mn.StartsWith("set_")) continue;
+                            if (!new[] { "Send", "Receive", "Broadcast", "Rpc", "Message", "Packet", "Relay", "Agree", "Propose", "Vote", "Sync", "Seed", "Rng", "Random" }
+                                    .Any(w => mn.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                            sb.AppendLine($"{t.FullName} :: {m.ReturnType.Name} {mn}({string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name))})");
+                        }
+                    }
+                }
+                File.AppendAllText(KeyFile6, "\n=== STEAM NETWORKING TYPES + GAME SEND/RECEIVE/RANDOM MEMBERS ===\n" + sb);
+            }
+            catch (Exception e) { Plugin.Logger.LogWarning("[Dump] set 6 extras: " + e.Message); }
+        }
+
         public static string AllTypesFile => Path.Combine(OutDir, "all_types.txt");
 
         /// <summary>Just the names of every game class (small), so nothing gets missed when picking what to dump next.</summary>
