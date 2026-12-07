@@ -187,6 +187,13 @@ namespace ProcessionDevMenu
                 P("Lattice", "Steady Clock node", typeof(LatticeState), m, post: nameof(LatticeLevelPost));
             P("Lattice", "Steady Clock node", typeof(LatticeState), "Owns", post: nameof(LatticeOwnsPost));
 
+            // ---- Co-op: a modded pick builds the run at Trial 10 on every player (read from the lobby on guests)
+            P("Trials", "Co-op modded trial runs start as Trial 10", typeof(TugOfWar.Bootstrap.GameDirector), "FillRunState", pre: nameof(CoopFillRunPre),
+              filter: x => x.GetParameters().Any(q => q.Name == "trialLevel" && q.ParameterType == typeof(int)));
+            // ---- a modded run never marks a normal (or co-op) trial as beaten
+            foreach (var m in new[] { "MarkTrialBeaten", "MarkCoopTrialBeaten" })
+                P("Trials", "Modded wins don't unlock normal trials", typeof(MetaProgress), m, pre: nameof(MarkBeatenPre));
+
             // ---- Chronicle: MODDED tag, MODDED tab, modded runs left out of the normal tabs and stats
             var rhs = typeof(TugOfWar.Bootstrap.RunHistoryScreen);
             P("Trials", "Chronicle: MODDED tab", rhs, "Enter", pre: nameof(ChronicleEnterPre));
@@ -459,6 +466,20 @@ namespace ProcessionDevMenu
             Plugin.Logger.LogInfo($"[Trials] Starting run: game trial {trialLevel}, modded trial {(Trials.Pending > 10 ? Trials.Pending.ToString() : "none")}");
         }
         static void RunLoggedPost(RunState run) { ChronicleStore.AfterRunLogged(run); }
+        static void CoopFillRunPre(ref int trialLevel)
+        {
+            if (!Coop.InCoop) return;
+            int want = Coop.StartingModTrial;
+            if (want <= Trials.VanillaMax) return;
+            Plugin.Logger.LogInfo($"[Trials] Co-op run built at Trial {Trials.VanillaMax} (was {trialLevel}) for modded Trial {want}");
+            trialLevel = Trials.VanillaMax;
+        }
+        static bool MarkBeatenPre()
+        {
+            if (Trials.Level <= Trials.VanillaMax) return true;
+            Plugin.Logger.LogInfo("[Trials] Modded run won: the game's own trial progress is left untouched.");
+            return false;
+        }
         static void ChronicleEnterPre(TugOfWar.Bootstrap.RunHistoryScreen __instance) { TrialsUi.ModdedView = false; TrialsUi.Forget(__instance); }
         static void TimerForgetPre() { TimeRush.ForgetLive(); }
         static void LatticeEnterPre(TugOfWar.Bootstrap.LatticeScreen __instance) { LatticeMod.BeforeEnter(__instance); }

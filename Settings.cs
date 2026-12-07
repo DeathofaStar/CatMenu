@@ -88,6 +88,17 @@ namespace ProcessionDevMenu
                 if (map.TryGetValue(e.Key, out var v)) { try { e.Set(v); } catch { } }
         }
 
+        /// <summary>Co-op: every setting except the modes (battlefield conditions, random cost, Time Rush) back to default.</summary>
+        public static void ResetCheats()
+        {
+            foreach (var e in _all)
+            {
+                if (e.Key.StartsWith("cond.") || e.Key.StartsWith("cost.") || e.Key.StartsWith("tr.")) continue;
+                try { e.Set(e.Default); } catch { }
+            }
+            EventForce.Relic = null; EventForce.Card = null; EventForce.DeckCard = null;
+        }
+
         public static void ApplyDefaults()
         {
             foreach (var e in _all) { try { e.Set(e.Default); } catch { } }

@@ -36,11 +36,22 @@ namespace ProcessionDevMenu
         /// </summary>
         public static int Reach(string raceId, int vanillaReach)
         {
-            int beaten = VanillaBeaten(raceId);
-            int best = Trials.BestBeaten(raceId);
+            int beaten, best;
+            if (Coop.InCoop)
+            {
+                if (!Coop.ModdedAllowed || Guest) return Math.Min(vanillaReach, Trials.VanillaMax);
+                beaten = 0;
+                try { beaten = MetaProgress.CoopHighestTrialBeaten(); } catch { }
+                best = Trials.BestBeaten(Trials.CoopKey);
+            }
+            else
+            {
+                beaten = VanillaBeaten(raceId);
+                best = Trials.BestBeaten(raceId);
+            }
             int reach = beaten >= Trials.VanillaMax ? Math.Min(ModTop, Math.Max(Trials.VanillaMax + 1, best + 1)) : Math.Min(vanillaReach, Trials.VanillaMax);
-            if (_logged.Add(raceId + "|" + reach))
-                Plugin.Logger.LogInfo($"[Trials] {raceId}: game says beaten {beaten}, picker {vanillaReach}; modded best {best} -> open up to {reach}");
+            if (_logged.Add((Coop.InCoop ? "coop|" : "") + raceId + "|" + reach))
+                Plugin.Logger.LogInfo($"[Trials] {(Coop.InCoop ? "co-op " : "")}{raceId}: game says beaten {beaten}, picker {vanillaReach}; modded best {best} -> open up to {reach}");
             return reach;
         }
 
@@ -57,26 +68,38 @@ namespace ProcessionDevMenu
         static string _selRace;
         static bool _selecting;
 
-        /// <summary>RefreshTrialUI postfix: the game has drawn Trial 1-10 as usual; a modded pick is then written over it.</summary>
+        // In co-op the game's own top is the party's co-op cap (the lowest player's), not 10. Going up past that top skips
+        // straight to 11 when the HOST has beaten co-op Trial 10 (modded progression follows the host). Only the host
+        // picks; a guest's picker shows the host's modded pick, read from the lobby.
+
+        static int Top => Coop.NativeTop;
+        static bool Guest => Coop.InCoop && !Coop.IsHost;
+
+        /// <summary>The modded trial shown in the picker: the host's own pick, or on a guest the host's published one.</summary>
+        public static int DisplayPick => Guest ? Coop.LobbyModTrial : (Coop.ModdedAllowed ? ModPick : 0);
+
+        /// <summary>RefreshTrialUI postfix: the game has drawn its own trial as usual; a modded pick is then written over it.</summary>
         public static void RefreshPost(TugOfWar.UI.RaceSelectController c)
         {
             try
             {
+                if (!Coop.ModdedAllowed && !Guest) ModPick = 0;
                 Wire(c);
                 FixTrialTexts(c);
+                if (Guest) return;   // the host decides; the game's own arrows stay as they are
                 int reach = CurrentReach();
                 if (ModPick > Trials.VanillaMax)
                 {
                     if (c._trialDownBtn != null) c._trialDownBtn.interactable = true;
                     if (c._trialUpBtn != null) c._trialUpBtn.interactable = ModPick < reach;
                 }
-                else if (c._selectedTrial == Trials.VanillaMax && reach > Trials.VanillaMax && c._trialUpBtn != null)
+                else if (c._selectedTrial >= Top && reach > Trials.VanillaMax && c._trialUpBtn != null)
                     c._trialUpBtn.interactable = true;
             }
             catch (Exception e) { Game.Warn("Trial picker", e); }
         }
 
-        static int CurrentReach() => Reach(_selRace ?? "", Trials.VanillaMax);
+        static int CurrentReach() => Reach(_selRace ?? "", Top);
 
         static void Redraw(TugOfWar.UI.RaceSelectController c)
         {
@@ -88,6 +111,7 @@ namespace ProcessionDevMenu
         public static bool SetTrialPre(TugOfWar.UI.RaceSelectController c, int level)
         {
             _handledFrame = Time.frameCount;
+            if (Guest) return true;
             try
             {
                 int cur = c._selectedTrial;
@@ -100,7 +124,7 @@ namespace ProcessionDevMenu
                     Redraw(c);
                     return false;
                 }
-                if (level > Trials.VanillaMax)
+                if (level > Top && cur >= Top)
                 {
                     if (CurrentReach() > Trials.VanillaMax) { ModPick = Trials.VanillaMax + 1; Redraw(c); }
                     return false;
@@ -112,7 +136,7 @@ namespace ProcessionDevMenu
 
         public static void SetTrialPost(TugOfWar.UI.RaceSelectController c) { Remember(c); }
 
-        /// <summary>The game won't call SetTrial past its own top (10), so the + arrow also gets a listener of ours.</summary>
+        /// <summary>The game won't call SetTrial past its own top, so the + arrow also gets a listener of ours.</summary>
         static void Wire(TugOfWar.UI.RaceSelectController c)
         {
             try
@@ -121,10 +145,10 @@ namespace ProcessionDevMenu
                 var me = c;
                 c._trialUpBtn.onClick.AddListener(Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate<UnityEngine.Events.UnityAction>(new Action(() =>
                 {
-                    if (_handledFrame == Time.frameCount) return;
+                    if (_handledFrame == Time.frameCount || Guest) return;
                     try
                     {
-                        if (me._selectedTrial != Trials.VanillaMax) return;
+                        if (me._selectedTrial < Top) return;
                         int reach = CurrentReach(), was = ModPick;
                         ModPick = ModPick > Trials.VanillaMax ? Math.Min(ModPick + 1, reach) : reach > Trials.VanillaMax ? Trials.VanillaMax + 1 : 0;
                         if (ModPick != was) Redraw(me);
@@ -135,7 +159,9 @@ namespace ProcessionDevMenu
             catch (Exception e) { Game.Warn("Trial picker wiring", e); }
         }
 
-        // ---- remember the trial picked per race (also across Back presses and restarts)
+        // ---- remember the trial picked per race (also across Back presses and restarts); co-op picks are kept apart
+
+        static string PickKey => (Coop.InCoop ? "coop:" : "") + (_selRace ?? "");
 
         public static void BeginSelect(TugOfWar.Bootstrap.RaceChoice choice)
         {
@@ -146,15 +172,16 @@ namespace ProcessionDevMenu
         public static void EndSelect(TugOfWar.UI.RaceSelectController c)
         {
             _selecting = false;
+            if (Guest) { Redraw(c); return; }
             try
             {
                 int reach = CurrentReach();
-                int want = Trials.SavedPick(_selRace);
+                int want = Trials.SavedPick(PickKey);
                 if (want <= 0) want = reach;                       // never picked: the highest open trial, like the game
                 if (want > Trials.VanillaMax)
                 {
                     ModPick = reach > Trials.VanillaMax ? Math.Min(want, reach) : 0;
-                    if (ModPick == 0) want = Trials.VanillaMax;
+                    if (ModPick == 0) want = Top;
                 }
                 else ModPick = 0;
                 if (ModPick == 0 && want != c._selectedTrial) c.SetTrial(want);   // the game clamps it to what's open
@@ -165,8 +192,8 @@ namespace ProcessionDevMenu
 
         static void Remember(TugOfWar.UI.RaceSelectController c)
         {
-            if (_selecting) return;   // the game's own default while switching race, not a pick
-            try { Trials.SetSavedPick(_selRace, ModPick > Trials.VanillaMax ? ModPick : c._selectedTrial); } catch { }
+            if (_selecting || Guest) return;   // the game's own default while switching race is not a pick
+            try { Trials.SetSavedPick(PickKey, ModPick > Trials.VanillaMax ? ModPick : c._selectedTrial); } catch { }
         }
 
         public static string Name(int level) => level switch { 11 => "The Quickening", 12 => "Unreliable Workers", 13 => "Insanity", _ => null };
@@ -185,49 +212,59 @@ namespace ProcessionDevMenu
         {
             try
             {
-                int n = ModPick;
+                int n = DisplayPick;
+                int drawn = c._selectedTrial;          // what the game itself drew (10 solo, the co-op cap in co-op)
                 string race = _selRace ?? "";
-                int reach = CurrentReach();
-                int best = Trials.BestBeaten(race);
+                int reach = Guest ? 0 : CurrentReach();
+                int best = Coop.InCoop ? Trials.BestBeaten(Trials.CoopKey) : Trials.BestBeaten(race);
 
                 if (n > Trials.VanillaMax)
                 {
-                    // The game drew Trial 10; turn its texts into the modded trial's, in the same style.
-                    string name10 = "", eff10 = "";
-                    try { name10 = TrialLadderInfo.Name(Trials.VanillaMax) ?? ""; } catch { }
-                    try { eff10 = TrialLadderInfo.Effect(Trials.VanillaMax) ?? ""; } catch { }
+                    // The game drew its own trial; turn its texts into the modded trial's, in the same style.
+                    string nameD = "", effD = "";
+                    try { nameD = TrialLadderInfo.Name(drawn) ?? ""; } catch { }
+                    try { effD = TrialLadderInfo.Effect(drawn) ?? ""; } catch { }
                     if (c._trialLabel != null)
-                        c._trialLabel.text = Regex.Replace(StripTag(c._trialLabel.text), @"\b10\s*/\s*1[03]\b.*$", $"{n}/{ModTop}") + "  " + Pastel("MODDED");
+                        c._trialLabel.text = Regex.Replace(StripTag(c._trialLabel.text), @"\b" + drawn + @"\s*/\s*1[03]\b.*$", $"{n}/{ModTop}") + "  " + Pastel("MODDED");
                     if (c._trialChallenge != null)
                     {
                         string t = c._trialChallenge.text ?? "";
-                        t = new Regex(@"\b10\b").Replace(t, n.ToString(), 1);
-                        if (name10.Length > 0) { int i = t.IndexOf(name10, StringComparison.Ordinal); if (i >= 0) t = t.Substring(0, i) + Name(n) + t.Substring(i + name10.Length); }
-                        if (eff10.Length > 0) { int i = t.IndexOf(eff10, StringComparison.Ordinal); if (i >= 0) t = t.Substring(0, i) + Trials.Description(n) + t.Substring(i + eff10.Length); }
+                        t = new Regex(@"\b" + drawn + @"\b").Replace(t, n.ToString(), 1);
+                        if (nameD.Length > 0) { int i = t.IndexOf(nameD, StringComparison.Ordinal); if (i >= 0) t = t.Substring(0, i) + Name(n) + t.Substring(i + nameD.Length); }
+                        if (effD.Length > 0) { int i = t.IndexOf(effD, StringComparison.Ordinal); if (i >= 0) t = t.Substring(0, i) + Trials.Description(n) + t.Substring(i + effD.Length); }
+                        // "Also active": everything below the modded trial that the game didn't already list
                         var extra = new List<string>();
-                        if (name10.Length > 0) extra.Add(name10);
+                        for (int l = Math.Max(1, drawn); l <= Trials.VanillaMax; l++)
+                        {
+                            string nm = "";
+                            try { nm = TrialLadderInfo.Name(l) ?? ""; } catch { }
+                            if (nm.Length > 0) extra.Add(nm);
+                        }
                         for (int l = Trials.VanillaMax + 1; l < n; l++) extra.Add(Name(l));
                         if (extra.Count > 0) t = t.TrimEnd() + " \u00b7 " + string.Join(" \u00b7 ", extra);
                         c._trialChallenge.text = t;
                     }
                 }
-                else
+                else if (c._trialLabel != null)
                 {
-                    if (c._trialLabel != null)
-                    {
-                        string s = StripTag(c._trialLabel.text);
-                        string r = OutOfTen.Replace(s, m => m.Groups[1].Value + "/" + ModTop + (m.Groups[1].Value == "10" ? " - Max Unmodded Trial" : ""));
-                        if (r != c._trialLabel.text) c._trialLabel.text = r;
-                    }
+                    string s = StripTag(c._trialLabel.text);
+                    string r = OutOfTen.Replace(s, m => m.Groups[1].Value + "/" + ModTop + (m.Groups[1].Value == "10" ? " - Max Unmodded Trial" : ""));
+                    if (r != c._trialLabel.text) c._trialLabel.text = r;
                 }
 
-                if (c._trialBest != null)
+                if (c._trialBest != null && !Coop.InCoop)
                 {
                     string s = c._trialBest.text ?? "";
                     string r = s;
                     if (reach > Trials.VanillaMax) r = Regex.Replace(r, @"Trial\s+\d+\s+unlocked", $"Trial {reach} unlocked");
                     if (best > Trials.VanillaMax) r = Regex.Replace(r, @"Trial\s+10\s+cleared", $"Trial {best} cleared");
                     if (r != s) c._trialBest.text = r;
+                }
+                else if (c._trialBest != null && Coop.InCoop && !Coop.ModdedAllowed && !string.IsNullOrEmpty(Coop.Problem) && !Guest)
+                {
+                    // say why the modded trials can't be picked
+                    string s = c._trialBest.text ?? "";
+                    if (!s.Contains("Cat Menu")) c._trialBest.text = s + "  (" + Coop.Problem + ")";
                 }
             }
             catch (Exception e) { Game.Warn("Trial texts", e); }

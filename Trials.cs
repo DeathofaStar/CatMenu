@@ -80,6 +80,32 @@ namespace ProcessionDevMenu
 
         /// <summary>Highest modded trial beaten with this race (10 if none).</summary>
         /// <summary>The trial last picked for this race on race select (0 = none yet).</summary>
+        /// <summary>Key for the modded co-op progression (the host's).</summary>
+        public const string CoopKey = "coop";
+
+        static readonly HashSet<string> _seen = new HashSet<string>();
+
+        /// <summary>
+        /// Co-op: a fresh run that appears while the lobby says a modded trial was picked is tagged with it (host and
+        /// guest alike; the guest reads the host's pick from the lobby).
+        /// </summary>
+        static void TagCoopRun()
+        {
+            string id = Game.CurrentRunId;
+            if (string.IsNullOrEmpty(id) || !_seen.Add(id) || _runs.ContainsKey(id)) return;
+            int want = Coop.StartingModTrial;
+            if (want <= VanillaMax) return;
+            var r = Game.Run;
+            int act = 9, floor = 9;
+            try { act = r.CurrentAct; floor = r.CurrentFloor; } catch { }
+            if (act > 1 || floor > 1) return;   // an older run being continued, not one starting now
+            _runs[id] = want;
+            Save();
+            Modes.Rerolled();
+            Modes.PendingToast = $"Trial {Name(want)} - MODDED (co-op)";
+            Plugin.Logger.LogInfo($"[Trials] Co-op run {id} is modded Trial {want}.");
+        }
+
         public static int SavedPick(string raceId) => _runs.TryGetValue("pick|" + (raceId ?? ""), out var p) ? p : 0;
 
         public static void SetSavedPick(string raceId, int level)
@@ -100,7 +126,7 @@ namespace ProcessionDevMenu
             int lv = Level;
             if (!victory || lv <= VanillaMax) return;
             string race = "";
-            try { race = TrialsUi_RaceOf(); } catch { }
+            try { race = Coop.InCoop ? CoopKey : TrialsUi_RaceOf(); } catch { }
             string k = "best|" + race;
             if (BestBeaten(race) < lv) { _runs[k] = lv; Save(); Modes.PendingToast = $"Trial {Name(lv)} beaten!"; }
         }
@@ -195,6 +221,7 @@ namespace ProcessionDevMenu
         public static void Tick()
         {
             try { UpdateLock(); } catch (Exception e) { Game.Warn("Trial lock", e); }
+            if (Coop.InCoop) { try { TagCoopRun(); } catch (Exception e) { Game.Warn("Co-op trial tag", e); } }
             if (!_newRunPending) return;
             var r = Game.Run;
             if (r == null || string.IsNullOrEmpty(Game.CurrentRunId)) return;

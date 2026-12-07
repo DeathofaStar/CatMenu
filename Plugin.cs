@@ -8,9 +8,10 @@ using UnityEngine;
 
 namespace ProcessionDevMenu
 {
-    [BepInPlugin(Guid, "Cat Menu by Tiamavri (co-op test)", "0.10.6.1")]
+    [BepInPlugin(Guid, "Cat Menu by Tiamavri (co-op test)", Version)]
     public class Plugin : BasePlugin
     {
+        public const string Version = "0.10.6.2";
         public const string Guid = "CatMenu";   // config file: BepInEx/config/CatMenu.cfg
 
         /// <summary>
@@ -65,6 +66,7 @@ namespace ProcessionDevMenu
             Modes.Load(Config);
             TimeRush.Load(Config);
             Trials.Load(Config);
+            Coop.Load(Config);
             Settings.Load(Config);
 
             ClassInjector.RegisterTypeInIl2Cpp<DevMenu>();

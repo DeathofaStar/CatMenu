@@ -228,10 +228,12 @@ namespace ProcessionDevMenu
         /// <summary>Button. Returns true on click.</summary>
         /// <summary>While true, every control draws greyed out and ignores clicks (settings locked by a modded trial).</summary>
         public static bool Locked;
+        /// <summary>Like Locked, but the tabs can't switch it off (co-op).</summary>
+        public static bool ForceLocked;
 
         public static bool Button(Rect r, string text, bool enabled = true, Color? c = null)
         {
-            enabled &= !Locked;
+            enabled &= !Locked && !ForceLocked;
             var e = Event.current;
             bool hover = enabled && r.Contains(e.mousePosition);
             if (e.type == EventType.Repaint)
@@ -274,7 +276,7 @@ namespace ProcessionDevMenu
         /// <summary>Small check box with a label. Returns the new value.</summary>
         public static bool Check(Rect r, string text, bool value, bool enabled = true)
         {
-            enabled &= !Locked;
+            enabled &= !Locked && !ForceLocked;
             var box = new Rect(r.x, r.y + (r.height - 18) / 2, 18, 18);
             if (IsRepaint)
             {
@@ -291,7 +293,7 @@ namespace ProcessionDevMenu
         /// <summary>A switch row with a title, a one-line description and an optional hotkey hint.</summary>
         public static bool SwitchRow(Rect r, string title, string desc, bool value, string hotkey = null, bool enabled = true)
         {
-            enabled &= !Locked;
+            enabled &= !Locked && !ForceLocked;
             var e = Event.current;
             bool hover = enabled && r.Contains(e.mousePosition);
             if (IsRepaint)
@@ -384,7 +386,7 @@ namespace ProcessionDevMenu
         /// </summary>
         public static bool NumberField(int id, Rect r, string current, out double result, bool enabled = true)
         {
-            enabled &= !Locked;
+            enabled &= !Locked && !ForceLocked;
             result = 0;
             var e = Event.current;
             bool editing = Focus == id;
@@ -436,7 +438,7 @@ namespace ProcessionDevMenu
         /// </summary>
         public static bool Slider(int id, Rect r, double value, double min, double max, double[] ticks, bool log, out double result, bool enabled = true)
         {
-            enabled &= !Locked;
+            enabled &= !Locked && !ForceLocked;
             result = value;
             var e = Event.current;
             var track = new Rect(r.x + 8, r.y + 6, r.width - 16, 6);

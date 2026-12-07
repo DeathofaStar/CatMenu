@@ -37,8 +37,8 @@ namespace ProcessionDevMenu
         const float TitleH = 30, Pad = 10, MinW = 1100, MinH = 640;
         bool _resizing;
         ConfigEntry<float> _cfgW, _cfgH;
-        static readonly string[] Tabs = { "Cheats", "Fight", "Modes", "Time", "Options", "Cards", "Relics", "Buildings", "Etches", "Map", "Events", "Hotkeys", "Tools" };
-        const int TabCheats = 0, TabFight = 1, TabModes = 2, TabTime = 3, TabPresets = 4, TabCards = 5, TabRelics = 6, TabBuildings = 7, TabEtches = 8, TabMap = 9, TabEvents = 10, TabHotkeys = 11, TabTools = 12;
+        static readonly string[] Tabs = { "Cheats", "Fight", "Modes", "Time", "Options", "Cards", "Relics", "Buildings", "Etches", "Map", "Events", "Hotkeys", "Tools", "Co-op" };
+        const int TabCheats = 0, TabFight = 1, TabModes = 2, TabTime = 3, TabPresets = 4, TabCards = 5, TabRelics = 6, TabBuildings = 7, TabEtches = 8, TabMap = 9, TabEvents = 10, TabHotkeys = 11, TabTools = 12, TabCoop = 13;
         const int SearchCards = 1, SearchRelics = 2, SearchBuildings = 3, SearchBlueprints = 4, SearchEtchBp = 5;
 
         int _tab;
@@ -141,6 +141,7 @@ namespace ProcessionDevMenu
             foreach (var a in Actions.All)
             {
                 if (!a.Matches(e)) continue;
+                if (Coop.InCoop && a != Actions.ToggleMenu) { Toast("Co-op: hotkeys are off (cheats aren't allowed in co-op)."); return true; }
                 try { a.Run(Actions.StepFrom(e)); _dirty = true; } catch (Exception ex) { Plugin.Logger.LogError(ex); }
                 return true;
             }
@@ -194,8 +195,15 @@ namespace ProcessionDevMenu
 
             var body = new Rect(win.x + Pad, tabY + 36, W - Pad * 2, H - (tabY + 36 - win.y) - 34);
             Ui.Locked = false;
+            bool coopLock = Coop.InCoop && _tab != TabCoop && _tab != TabTools;
+            if (coopLock)
+            {
+                Ui.Label(new Rect(body.x, body.y, body.width, 22), "Co-op: only modded trials and modes are allowed. Set them up on the race screen and in the Co-op tab.", Ui.Yellow);
+                body = new Rect(body.x, body.y + 26, body.width, body.height - 26);
+            }
             try
             {
+                Ui.ForceLocked = coopLock;
                 switch (_tab)
                 {
                     case TabCheats: DrawCheats(body); break;
@@ -211,8 +219,10 @@ namespace ProcessionDevMenu
                     case TabEvents: DrawEvents(body); break;
                     case TabHotkeys: DrawHotkeys(body); break;
                     case TabTools: DrawTools(body); break;
+                    case TabCoop: DrawCoop(body); break;
                 }
                 Ui.Locked = false;
+                Ui.ForceLocked = false;
             }
             catch (Exception ex) { Ui.Locked = false; Game.Warn("Menu tab " + Tabs[_tab], ex); }
 
@@ -824,6 +834,41 @@ namespace ProcessionDevMenu
                 }
             }, "No rules. Press \"+ Add rule\".");
             if (remove >= 0 && remove < rules.Count) rules.RemoveAt(remove);
+        }
+
+        // ---------------------------------------------------------------- tab: co-op
+
+        void DrawCoop(Rect body)
+        {
+            float y = body.y;
+            var col = new Rect(body.x, body.y, Math.Min(body.width, 700), body.height);
+            Ui.Header(new Rect(col.x, y, col.width, 22), "Co-op"); y += 26;
+            if (!Coop.InCoop)
+            {
+                Ui.Label(new Rect(col.x, y, col.width, 22), "Not in a co-op lobby. Host or join a game from Co-op on the main menu.", Ui.Dim); y += 30;
+            }
+            else
+            {
+                Ui.Label(new Rect(col.x, y, col.width, 22), Coop.IsHost ? "You are the host: your choices apply to everyone." : "You are a guest: the host's choices apply.", Ui.Accent); y += 24;
+                Ui.Label(new Rect(col.x, y, col.width, 22), Coop.EveryoneHasCatMenu ? $"Everyone runs Cat Menu {Coop.Version}: modded trials and modes are on." : Coop.Problem, Coop.EveryoneHasCatMenu ? Ui.Green : Ui.Red); y += 24;
+                if (Coop.LobbyModTrial > Trials.VanillaMax) { Ui.Label(new Rect(col.x, y, col.width, 22), $"Modded trial picked: Trial {Trials.Name(Coop.LobbyModTrial)}", Ui.Yellow); y += 24; }
+                y += 8;
+            }
+
+            Ui.Header(new Rect(col.x, y, col.width, 22), "Random cost in co-op"); y += 26;
+            bool canEdit = !Coop.InCoop || Coop.IsHost;
+            bool sc = canEdit ? Coop.SharedCost : Coop.LobbySharedCost;
+            bool sb = canEdit ? Coop.SharedCountsBoth : Coop.LobbySharedBoth;
+            bool nsc = Ui.Check(new Rect(col.x, y, col.width, 22), "Everyone shares one cost multiplier", sc, canEdit);
+            if (canEdit && nsc != Coop.SharedCost) Coop.SetSharedCost(nsc);
+            y += 22;
+            Ui.Label(new Rect(col.x + 24, y, col.width - 24, 20), "Off: every player has their own multiplier, rerolled by their own plays.", Ui.Faint); y += 24;
+            bool nsb = Ui.Check(new Rect(col.x + 24, y, col.width - 24, 22), "Every player's card and building plays count toward the reroll", sb, canEdit && nsc);
+            if (canEdit && nsb != Coop.SharedCountsBoth) Coop.SetSharedBoth(nsb);
+            y += 22;
+            Ui.Label(new Rect(col.x + 48, y, col.width - 48, 20), "Off: only the host's plays count.", Ui.Faint); y += 28;
+            if (!canEdit) { Ui.Label(new Rect(col.x, y, col.width, 20), "Only the host can change these.", Ui.Faint); y += 22; }
+            Ui.Label(new Rect(col.x, y, col.width, 20), "(These take effect once random cost is made co-op safe, in the next co-op step.)", Ui.Faint);
         }
 
         // ---------------------------------------------------------------- tab: presets

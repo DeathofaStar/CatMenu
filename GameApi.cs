@@ -104,6 +104,8 @@ namespace ProcessionDevMenu
         /// <summary>Called every frame from the menu object (main thread).</summary>
         public static void Tick()
         {
+            try { Coop.Tick(); } catch (Exception e) { Warn("Co-op", e); }
+
             var r = Run;
             if (r == null) { _realGold = -1; CurrentRunId = ""; _supplyLock = -1f; return; }
 
