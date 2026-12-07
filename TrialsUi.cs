@@ -58,8 +58,19 @@ namespace ProcessionDevMenu
         static bool _selecting;
 
         /// <summary>RefreshTrialUI postfix: the game has drawn Trial 1-10 as usual; a modded pick is then written over it.</summary>
+        /// <summary>
+        /// Co-op lobby: modded trials aren't supported in co-op on this version, so the picker is left exactly as the
+        /// game draws it (no modded pick, no text changes). This also stops a remembered solo pick of 11+ from showing
+        /// "MODDED" on a co-op trial.
+        /// </summary>
+        static bool InCoopLobby
+        {
+            get { try { return TugOfWar.Bootstrap.Coop.CoopLobbyContext.Active; } catch { return false; } }
+        }
+
         public static void RefreshPost(TugOfWar.UI.RaceSelectController c)
         {
+            if (InCoopLobby) { ModPick = 0; return; }
             try
             {
                 Wire(c);
@@ -87,6 +98,7 @@ namespace ProcessionDevMenu
         /// <summary>SetTrial prefix: steps inside 11-13 are handled here and never reach the game.</summary>
         public static bool SetTrialPre(TugOfWar.UI.RaceSelectController c, int level)
         {
+            if (InCoopLobby) { ModPick = 0; return true; }
             _handledFrame = Time.frameCount;
             try
             {
@@ -110,7 +122,7 @@ namespace ProcessionDevMenu
             return true;
         }
 
-        public static void SetTrialPost(TugOfWar.UI.RaceSelectController c) { Remember(c); }
+        public static void SetTrialPost(TugOfWar.UI.RaceSelectController c) { if (!InCoopLobby) Remember(c); }
 
         /// <summary>The game won't call SetTrial past its own top (10), so the + arrow also gets a listener of ours.</summary>
         static void Wire(TugOfWar.UI.RaceSelectController c)
@@ -121,7 +133,7 @@ namespace ProcessionDevMenu
                 var me = c;
                 c._trialUpBtn.onClick.AddListener(Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate<UnityEngine.Events.UnityAction>(new Action(() =>
                 {
-                    if (_handledFrame == Time.frameCount) return;
+                    if (_handledFrame == Time.frameCount || InCoopLobby) return;
                     try
                     {
                         if (me._selectedTrial != Trials.VanillaMax) return;
@@ -146,6 +158,7 @@ namespace ProcessionDevMenu
         public static void EndSelect(TugOfWar.UI.RaceSelectController c)
         {
             _selecting = false;
+            if (InCoopLobby) { ModPick = 0; return; }
             try
             {
                 int reach = CurrentReach();
