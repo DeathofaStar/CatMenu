@@ -190,6 +190,8 @@ namespace ProcessionDevMenu
             // ---- Chronicle: MODDED tag, MODDED tab, modded runs left out of the normal tabs and stats
             var rhs = typeof(TugOfWar.Bootstrap.RunHistoryScreen);
             P("Trials", "Chronicle: MODDED tab", rhs, "Enter", pre: nameof(ChronicleEnterPre));
+            // modded runs are taken out of the game's local run log and cloud Chronicle right after the game logs them
+            P("Trials", "Chronicle: modded runs kept out of the game's files", typeof(RunTelemetry), "LogRunEnd", post: nameof(RunLoggedPost));
             P("Trials", "Chronicle: MODDED tab", rhs, "BuildTopBar", post: nameof(ChronicleTopBarPost));
             P("Trials", "Chronicle: MODDED tab", rhs, "RebuildList", pre: nameof(ChronicleFilterPre));
             P("Trials", "Chronicle: MODDED tab", rhs, "RefreshStatsBand", pre: nameof(ChronicleFilterPre));
@@ -456,7 +458,8 @@ namespace ProcessionDevMenu
             Trials.Pending = trialLevel == Trials.VanillaMax && pick > Trials.VanillaMax ? pick : 0;
             Plugin.Logger.LogInfo($"[Trials] Starting run: game trial {trialLevel}, modded trial {(Trials.Pending > 10 ? Trials.Pending.ToString() : "none")}");
         }
-        static void ChronicleEnterPre(TugOfWar.Bootstrap.RunHistoryScreen __instance) { ChronicleStore.Merge(__instance); TrialsUi.ModdedView = false; TrialsUi.Forget(__instance); }
+        static void RunLoggedPost(RunState run) { ChronicleStore.AfterRunLogged(run); }
+        static void ChronicleEnterPre(TugOfWar.Bootstrap.RunHistoryScreen __instance) { TrialsUi.ModdedView = false; TrialsUi.Forget(__instance); }
         static void TimerForgetPre() { TimeRush.ForgetLive(); }
         static void LatticeEnterPre(TugOfWar.Bootstrap.LatticeScreen __instance) { LatticeMod.BeforeEnter(__instance); }
         static void LatticeLeftPre() { LatticeMod.Left(); }

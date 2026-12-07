@@ -289,7 +289,14 @@ namespace ProcessionDevMenu
                 if (!_all.TryGetValue(key, out var all))
                 {
                     all = new List<RunTelemetry.Record>();
-                    foreach (var r in recs) all.Add(r);
+                    var ids = new HashSet<string>();
+                    foreach (var r in recs) { all.Add(r); try { ids.Add(r.RunId); } catch { } }
+                    foreach (var r in ChronicleStore.ModRecords())
+                    {
+                        string rid = null;
+                        try { rid = r.RunId; } catch { }
+                        if (rid != null && ids.Add(rid)) all.Add(r);
+                    }
                     _all[key] = all;
                 }
                 else

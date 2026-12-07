@@ -106,7 +106,7 @@ NOTE:  THIS IS PROVIDED AS IS.  I AM NOT RESPONSIBLE FOR ANYTHING THAT HAPPENS T
 ║  Name ......... Cat Menu                                             ║
 ║  Game ......... Procession Engine (Steam)                            ║
 ║  Type ......... BepInEx 6 IL2CPP plugin                              ║
-║  Version ...... 0.10.4                                               ║
+║  Version ...... 0.10.5                                               ║
 ║  Platform ..... Windows, or Linux through Proton                     ║
 ║  File ......... CatMenu.dll (one file, drop it in and go)            ║
 ║  Players ...... SiNGLE PLAYER ONLY (Desync in Co-op)                 ║

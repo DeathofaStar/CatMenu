@@ -104,9 +104,6 @@ namespace ProcessionDevMenu
         /// <summary>Called every frame from the menu object (main thread).</summary>
         public static void Tick()
         {
-            // Chronicle clean-up must also run with no run loaded (main menu, run just ended).
-            try { ChronicleStore.Tick(); } catch (Exception e) { Warn("Chronicle store", e); }
-
             var r = Run;
             if (r == null) { _realGold = -1; CurrentRunId = ""; _supplyLock = -1f; return; }
 
