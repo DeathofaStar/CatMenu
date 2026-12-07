@@ -197,7 +197,7 @@ namespace ProcessionDevMenu
             P("Trials", "Chronicle: MODDED tab", rhs, "RefreshStatsBand", pre: nameof(ChronicleFilterPre));
             P("Trials", "Chronicle: MODDED tab", rhs, "RefreshFilterLabels", post: nameof(ChroniclePillsPost));
             P("Trials", "Chronicle: MODDED labels", rhs, "AddRow", post: nameof(ChronicleRowPost));
-            P("Trials", "Chronicle: MODDED labels", rhs, "SetDetail", post: nameof(ChronicleDetailPost));
+            P("Trials", "Chronicle: MODDED labels", rhs, "SetDetail", pre: nameof(ChronicleDetailPre), post: nameof(ChronicleDetailPost));
 
             // ---- Overhaul tiers above 1
             P("Overhaul", "Overhaul tiers above 1", typeof(BuildingInstance), "TryApplyRefit", pre: nameof(RefitPre), post: nameof(RefitPost));
@@ -483,6 +483,7 @@ namespace ProcessionDevMenu
         static void ChronicleTopBarPost(TugOfWar.Bootstrap.RunHistoryScreen __instance) { TrialsUi.AddModdedPill(__instance); }
         static void ChronicleFilterPre(TugOfWar.Bootstrap.RunHistoryScreen __instance) { TrialsUi.Filter(__instance); }
         static void ChronicleRowPost(TugOfWar.Bootstrap.RunHistoryScreen __instance, RunTelemetry.Record rec) { TrialsUi.AfterAddRow(__instance, rec); }
+        static void ChronicleDetailPre() { TrialsUi.BeforeSetDetail(); }
         static void ChronicleDetailPost(TugOfWar.Bootstrap.RunHistoryScreen __instance, RunTelemetry.Record rec) { TrialsUi.AfterSetDetail(__instance, rec); }
         static void NewRunPre() { Settings.OnNewRunStarting(); TimeRush.OnNewRunStarting(); Trials.OnNewRunStarting(); }
         static void RunEndPre(bool victory) { try { Settings.OnRunEnded(victory); } catch (Exception e) { Game.Warn("Run end", e); } }

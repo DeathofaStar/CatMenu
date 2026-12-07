@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace ProcessionDevMenu
 {
-    [BepInPlugin(Guid, "Cat Menu by Tiamavri", "0.10.5")]
+    [BepInPlugin(Guid, "Cat Menu by Tiamavri", "0.10.6")]
     public class Plugin : BasePlugin
     {
         public const string Guid = "CatMenu";   // config file: BepInEx/config/CatMenu.cfg

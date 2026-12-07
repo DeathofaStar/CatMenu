@@ -318,20 +318,27 @@ namespace ProcessionDevMenu
             catch (Exception e) { Game.Warn("Chronicle filter", e); }
         }
 
-        static readonly Regex HeaderRx = new Regex(@"\d+(\s+runs?\s*\S\s*)\d+(\s+victor)", RegexOptions.IgnoreCase);
+        static readonly Regex HeaderRx = new Regex(@"\d+((?:\s|<[^>]*>)*runs?(?:\s|<[^>]*>|[^\d<])*?)\d+((?:\s|<[^>]*>)*victor)", RegexOptions.IgnoreCase);
 
         /// <summary>The "N runs · N victories" line next to CHRONICLE counts only the runs in the current view (normal or MOD).</summary>
         static void FixHeaderCount(RunHistoryScreen s, int runs, int wins)
         {
             try
             {
-                foreach (var t in s.GetComponentsInChildren<TMPro.TMP_Text>(true))
-                {
-                    string txt = t.text;
-                    if (string.IsNullOrEmpty(txt) || !HeaderRx.IsMatch(txt)) continue;
-                    string n = HeaderRx.Replace(txt, m => runs + m.Groups[1].Value + wins + m.Groups[2].Value, 1);
-                    if (n != txt) t.text = n;
-                }
+                // the screen's UI may live under its own root object, not under the screen component
+                var roots = new List<GameObject> { s.gameObject };
+                try { if (s._uiRoot != null) roots.Add(s._uiRoot); } catch { }
+                try { if (s._canvas != null) roots.Add(s._canvas.gameObject); } catch { }
+                var done = new HashSet<IntPtr>();
+                foreach (var root in roots)
+                    foreach (var t in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                    {
+                        if (!done.Add(t.Pointer)) continue;
+                        string txt = t.text;
+                        if (string.IsNullOrEmpty(txt) || !HeaderRx.IsMatch(txt)) continue;
+                        string n = HeaderRx.Replace(txt, m => runs + m.Groups[1].Value + wins + m.Groups[2].Value, 1);
+                        if (n != txt) t.text = n;
+                    }
             }
             catch (Exception e) { Game.Warn("Chronicle run count", e); }
         }
@@ -349,12 +356,44 @@ namespace ProcessionDevMenu
             catch (Exception e) { Game.Warn("Chronicle row", e); }
         }
 
-        /// <summary>
-        /// The detail line (RACE | TRIAL | DATE) is laid out once by the game for the original text. After the trial text
-        /// gets longer, the pieces are moved apart again with the game's own spacing so nothing overlaps.
-        /// </summary>
-        static void Reflow(RectTransform row)
+        // ---- the RACE | TRIAL | DATE line under VICTORY / DEFEAT
+        //
+        // The game places each piece of that line once, sized for its own text. For a modded run only the trial piece
+        // gets longer, so: that piece is widened by exactly the extra text, the pieces to its right move right by the
+        // same amount (the game's own spacing is kept), and if the line would then run past the panel, the whole line
+        // is scaled down evenly to fit. Normal runs are not touched at all. Everything is put back before the game
+        // draws the next run's details.
+
+        struct Saved { public Vector3 Pos; public Vector2 Size; public Vector3 Scale; }
+        static readonly Dictionary<IntPtr, (RectTransform rt, Saved s)> _chipSaved = new Dictionary<IntPtr, (RectTransform, Saved)>();
+
+        /// <summary>SetDetail prefix: undo the previous modded adjustment.</summary>
+        public static void BeforeSetDetail()
         {
+            foreach (var kv in _chipSaved.Values)
+            {
+                try
+                {
+                    if (kv.rt == null) continue;
+                    kv.rt.sizeDelta = kv.s.Size;
+                    kv.rt.localScale = kv.s.Scale;
+                    kv.rt.localPosition = kv.s.Pos;
+                }
+                catch { }
+            }
+            _chipSaved.Clear();
+        }
+
+        static void Remember(RectTransform rt)
+        {
+            if (rt == null || _chipSaved.ContainsKey(rt.Pointer)) return;
+            _chipSaved[rt.Pointer] = (rt, new Saved { Pos = rt.localPosition, Size = rt.sizeDelta, Scale = rt.localScale });
+        }
+
+        static void FixDetailLine(RectTransform row, string runId)
+        {
+            int lv = Trials.LevelOf(runId);
+            if (lv <= Trials.VanillaMax || row == null) return;
             try
             {
                 var kids = new List<RectTransform>();
@@ -363,35 +402,53 @@ namespace ProcessionDevMenu
                     var c = row.GetChild(i).TryCast<RectTransform>();
                     if (c != null && c.gameObject.activeSelf) kids.Add(c);
                 }
-                if (kids.Count < 2) return;
-                // a layout group does it for us
-                var lg = row.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-                if (lg != null)
-                {
-                    foreach (var k in kids) { var t = k.GetComponent<TMPro.TMP_Text>(); if (t != null) SetWidth(k, Math.Max(k.rect.width, t.GetPreferredValues(t.text).x)); }
-                    UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(row);
-                    return;
-                }
-                kids.Sort((a, b) => Left(a).CompareTo(Left(b)));
-                float gap = float.MaxValue;
-                for (int i = 0; i < kids.Count - 1; i++) gap = Math.Min(gap, Math.Max(0, Left(kids[i + 1]) - Right(kids[i])));
-                if (gap == float.MaxValue || gap > 40) gap = 12;
-                float x = Left(kids[0]);
+                TMPro.TMP_Text chip = null;
                 foreach (var k in kids)
                 {
                     var t = k.GetComponent<TMPro.TMP_Text>();
-                    float w = k.rect.width;
-                    if (t != null)
+                    if (t != null && TrialTen.IsMatch(t.text ?? "") && !(t.text ?? "").Contains("MODDED")) { chip = t; break; }
+                }
+                if (chip == null) return;
+                var crt = chip.rectTransform;
+                float oldW = chip.GetPreferredValues(chip.text).x;
+                float chipRight = Right(crt);
+                float lineLeft = kids.Min(Left), lineRight = kids.Max(Right);
+
+                string s = chip.text;
+                chip.text = TrialTen.Replace(s, m => (char.IsUpper(m.Value[1]) ? "TRIAL " : "Trial ") + lv + " - " + Pastel("MODDED"), 1);
+                float delta = chip.GetPreferredValues(chip.text).x - oldW;
+                if (delta <= 0) return;
+
+                foreach (var k in kids) Remember(k);
+                // widen the trial piece, keeping its left edge
+                float left = Left(crt), w = crt.rect.width + delta;
+                SetWidth(crt, w);
+                var p = crt.localPosition;
+                crt.localPosition = new Vector3(left + crt.pivot.x * w, p.y, p.z);
+                // move everything to its right
+                foreach (var k in kids)
+                {
+                    if (k.Pointer == crt.Pointer || Left(k) < chipRight - 0.5f) continue;
+                    var q = k.localPosition;
+                    k.localPosition = new Vector3(q.x + delta, q.y, q.z);
+                }
+                // too wide for the panel: shrink the whole line evenly
+                float limit = Math.Max(lineRight, row.rect.xMax);
+                float newRight = lineRight + delta;
+                if (newRight > limit && newRight > lineLeft)
+                {
+                    float k2 = (limit - lineLeft) / (newRight - lineLeft);
+                    foreach (var k in kids)
                     {
-                        float need = t.GetPreferredValues(t.text).x + 2;
-                        if (need > w) { SetWidth(k, need); w = need; }
+                        var q = k.localPosition;
+                        float x = lineLeft + (q.x - lineLeft) * k2;
+                        k.localPosition = new Vector3(x, q.y, q.z);
+                        var sc = k.localScale;
+                        k.localScale = new Vector3(sc.x * k2, sc.y * k2, sc.z);
                     }
-                    var lp = k.localPosition;
-                    k.localPosition = new Vector3(x + k.pivot.x * w, lp.y, lp.z);
-                    x += w + gap;
                 }
             }
-            catch (Exception e) { Game.Warn("Chronicle detail layout", e); }
+            catch (Exception e) { Game.Warn("Chronicle detail line", e); }
         }
 
         public static void AfterSetDetail(RunHistoryScreen s, RunTelemetry.Record rec)
@@ -399,8 +456,8 @@ namespace ProcessionDevMenu
             try
             {
                 string id = rec?.RunId;
-                if (s._detailTitle != null) Relabel(s._detailTitle.transform.parent?.gameObject, id);
-                if (s._detailChips != null) { Relabel(s._detailChips.gameObject, id); Reflow(s._detailChips); }
+                if (s._detailChips != null) FixDetailLine(s._detailChips, id);
+                if (s._detailTitle != null) Relabel(s._detailTitle.gameObject, id);
                 if (s._detailContent != null) Relabel(s._detailContent.gameObject, id);
             }
             catch (Exception e) { Game.Warn("Chronicle detail", e); }
