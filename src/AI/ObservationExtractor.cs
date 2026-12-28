@@ -317,14 +317,24 @@ namespace CatMenu.AI
                         Affordable = CheatsService.BuildFree || supply >= bcost,
                         Width = bld.Footprint.x,
                         Height = bld.Footprint.y,
-                        Targeting = TargetingMode.YardFootprint,
+                        Targeting = TargetingMode.Tile,
                         NativeRef = bld.NativeObject
                     }, bld.Detail);
                 }
 
-                // 4. Wall button token
+                // 4. Wall button token (Invariant #3: query WallButtonUI.CheapestWallCost(bc), never patch PlaceWall)
                 int wallCost = 3;
-                try { wallCost = TugOfWar.UI.WallButtonUI.CheapestWallCost(); } catch { }
+                try
+                {
+                    var bc = RunContext.Fight;
+                    if (bc != null)
+                    {
+                        var wallBtns = CatMenu.Diagnostics.Il2Reflect.FindAll<TugOfWar.UI.WallButtonUI>();
+                        if (wallBtns.Count > 0 && wallBtns[0] != null)
+                            wallCost = wallBtns[0].CheapestWallCost(bc);
+                    }
+                }
+                catch { }
                 AddToken(new EntityTokenRecord
                 {
                     Kind = AiEntityKind.WallButton,
@@ -332,7 +342,7 @@ namespace CatMenu.AI
                     DisplayName = "Wall",
                     Cost = wallCost,
                     Affordable = CheatsService.BuildFree || supply >= wallCost,
-                    Targeting = TargetingMode.YardFootprint
+                    Targeting = TargetingMode.Tile
                 }, "Defensive yard wall shield");
 
                 // 5. Major Lane Threat Clusters

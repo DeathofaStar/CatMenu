@@ -254,6 +254,12 @@ namespace Il2CppSystem.Collections.Generic
         public T this[int index] { get => _backing[index]; set => _backing[index] = value; }
     }
 
+    public class IReadOnlyList<T> : IEnumerable<T>
+    {
+        public int Count => _backing.Count;
+        public T this[int index] => _backing[index];
+    }
+
     public class List<T> : IList<T>
     {
         public void Add(T item) => _backing.Add(item);

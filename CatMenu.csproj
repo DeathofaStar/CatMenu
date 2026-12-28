@@ -14,9 +14,13 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(UseRealGameLibs)' == 'true'">
-    <Reference Include="$(GameDir)/BepInEx/core/*.dll">
+    <!-- Managed BepInEx core DLLs only; explicitly exclude native dobby.dll (prevents MSB3246) and never wildcard $(GameDir)/dotnet/*.dll -->
+    <Reference Include="$(GameDir)/BepInEx/core/*.dll" Exclude="$(GameDir)/BepInEx/core/dobby.dll">
       <Private>false</Private>
     </Reference>
+    <Reference Remove="$(GameDir)/BepInEx/core/dobby.dll" />
+    <!-- Managed Il2CppInterop assemblies including TugOfWar.Runtime, Unity.InputSystem, UnityEngine.InputLegacyModule,
+         UnityEngine.AudioModule, UnityEngine.ParticleSystemModule, UnityEngine.UI, UnityEngine.UIModule, and Unity.TextMeshPro -->
     <Reference Include="$(GameDir)/BepInEx/interop/*.dll">
       <Private>false</Private>
     </Reference>

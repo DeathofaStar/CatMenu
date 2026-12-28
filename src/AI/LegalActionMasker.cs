@@ -121,22 +121,39 @@ namespace CatMenu.AI
                                 foreach (int lane in activeLanes)
                                     masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.LaneTargetOffset + Math.Clamp(lane, 0, 3));
                                 break;
-                            case TargetingMode.GroundTile:
-                            case TargetingMode.YardFootprint:
+                            case TargetingMode.Tile:
                                 for (int y = 0; y < 6; y++)
                                     for (int x = 0; x < 12; x++)
                                         masks.Enable(AiVerb.PlayCard, tok.Index, y * 12 + x);
                                 break;
-                            case TargetingMode.FriendlyUnit:
-                            case TargetingMode.FriendlyBuilding:
+                            case TargetingMode.Building:
+                            {
+                                bool hasFriendly = BattleBridge.HasTargetableBuilding(friendly: true);
+                                bool hasEnemy = BattleBridge.HasTargetableBuilding(friendly: false);
                                 foreach (int lane in activeLanes)
-                                    masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.FriendlyClusterOffset + Math.Clamp(lane, 0, 3));
+                                {
+                                    int clamped = Math.Clamp(lane, 0, 3);
+                                    if (hasFriendly || !hasEnemy)
+                                        masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.FriendlyClusterOffset + clamped);
+                                    if (hasEnemy)
+                                        masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.EnemyClusterOffset + clamped);
+                                }
                                 break;
-                            case TargetingMode.EnemyUnit:
-                            case TargetingMode.EnemyBuilding:
+                            }
+                            case TargetingMode.Unit:
+                            {
                                 foreach (int lane in activeLanes)
-                                    masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.EnemyClusterOffset + Math.Clamp(lane, 0, 3));
+                                {
+                                    int clamped = Math.Clamp(lane, 0, 3);
+                                    bool hasFriendly = BattleBridge.HasTargetableUnit(clamped, friendly: true);
+                                    bool hasEnemy = BattleBridge.HasTargetableUnit(clamped, friendly: false);
+                                    if (hasFriendly)
+                                        masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.FriendlyClusterOffset + clamped);
+                                    if (hasEnemy || !hasFriendly)
+                                        masks.Enable(AiVerb.PlayCard, tok.Index, FactoredLegalMasks.EnemyClusterOffset + clamped);
+                                }
                                 break;
+                            }
                         }
                     }
                     else if (tok.Kind == AiEntityKind.CodexBuildable && yard?.TileKind != null)

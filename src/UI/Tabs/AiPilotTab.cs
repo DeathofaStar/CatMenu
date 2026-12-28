@@ -32,7 +32,7 @@ namespace CatMenu.UI.Tabs
         private TextMeshProUGUI _modeStatusLabel;
         private TextMeshProUGUI _onnxStatusLabel;
         private int _launchTrial = 10;
-        private RaceChoice _launchRace = RaceChoice.Bloomwarden;
+        private RaceChoice _launchRace = RaceChoice.Bloomwardens;
         private Action _trialSync;
         private Func<bool> _hudToggleSync;
         private Func<bool> _demoToggleSync;

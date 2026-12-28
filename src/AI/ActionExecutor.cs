@@ -38,7 +38,9 @@ namespace CatMenu.AI
                         return BridgeResult<string>.Fail("Missing BeltCardSnapshot on source token.", "ERR_SRC_TOKEN");
                     int lane = action.DecodeLane();
                     var (tx, ty) = action.TargetIndex < FactoredLegalMasks.YardTargets ? action.DecodeYardTile() : (0, 0);
-                    var res = BattleBridge.PlayBeltCard(beltSnap, lane, tx, ty);
+                    bool preferFriendly = action.TargetIndex >= FactoredLegalMasks.FriendlyClusterOffset
+                                          && action.TargetIndex < FactoredLegalMasks.EnemyClusterOffset;
+                    var res = BattleBridge.PlayBeltCard(beltSnap, lane, tx, ty, preferFriendly);
                     return res.Ok
                         ? BridgeResult<string>.Success(res.Message, res.Message)
                         : BridgeResult<string>.Fail(res.Message, res.ErrorCode);
@@ -99,7 +101,7 @@ namespace CatMenu.AI
                 {
                     if (!RunContext.InRun)
                     {
-                        bool started = SaveRealmManager.StartNewIsolatedAiRun(RaceChoice.Bloomwarden, 10);
+                        bool started = SaveRealmManager.StartNewIsolatedAiRun(RaceChoice.Bloomwardens, 10);
                         return started
                             ? BridgeResult<string>.Success("Started isolated AI Vault run.", "Started isolated AI Vault run.")
                             : BridgeResult<string>.Fail("Could not start isolated AI run.", "ERR_LIFECYCLE");

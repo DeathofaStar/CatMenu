@@ -39,11 +39,10 @@ namespace CatMenu.AI
             if (!AiVaultStore.IsHeadlessWorker) return;
             try
             {
-                AudioListener.pause = true;
                 AudioListener.volume = 0f;
                 foreach (var ps in Il2Reflect.FindAll<ParticleSystem>())
                 {
-                    try { ps?.Stop(true); ps?.Clear(true); } catch { }
+                    try { ps?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); ps?.Clear(true); } catch { }
                 }
                 var cams = Camera.allCameras;
                 if (cams != null)

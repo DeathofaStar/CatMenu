@@ -39,7 +39,7 @@ function __cm_prepare_env
         end
     end
 
-    # Prepend Toolbox/bin, ~/.local/bin, and repo .venv/bin while keeping real $HOME intact
+    # Prepend Toolbox/bin and ~/.local/bin while keeping real $HOME intact
     if test -d "$HOME/Projects/Toolbox/bin"
         if not contains -- "$HOME/Projects/Toolbox/bin" $PATH
             set -gx PATH "$HOME/Projects/Toolbox/bin" $PATH
@@ -50,19 +50,41 @@ function __cm_prepare_env
             set -gx PATH "$HOME/.local/bin" $PATH
         end
     end
-    if test -d "$CATMENU_DIR/.venv/bin"
-        if not contains -- "$CATMENU_DIR/.venv/bin" $PATH
-            set -gx PATH "$CATMENU_DIR/.venv/bin" $PATH
+
+    # ALWAYS keep $CATMENU_DIR/.venv/bin strictly ahead of ~/Projects/Toolbox/bin at front of PATH
+    set -l venv_bin "$CATMENU_DIR/.venv/bin"
+    if test -d "$venv_bin"
+        set -l filtered_path
+        for p in $PATH
+            if test "$p" != "$venv_bin"
+                set -a filtered_path "$p"
+            end
         end
+        set -gx PATH "$venv_bin" $filtered_path
+    end
+end
+
+function _cm_python
+    __cm_prepare_env
+    if test -x "$CATMENU_DIR/.venv/bin/python"
+        echo "$CATMENU_DIR/.venv/bin/python"
+    else if test -x "$CATMENU_DIR/.venv/bin/python3"
+        echo "$CATMENU_DIR/.venv/bin/python3"
+    else
+        command -v python3
     end
 end
 
 function __cm_python
+    _cm_python
+end
+
+function _cm_pytest
     __cm_prepare_env
-    if test -x "$CATMENU_DIR/.venv/bin/python3"
-        echo "$CATMENU_DIR/.venv/bin/python3"
+    if test -x "$CATMENU_DIR/.venv/bin/pytest"
+        echo "$CATMENU_DIR/.venv/bin/pytest"
     else
-        command -v python3
+        command -v pytest
     end
 end
 
@@ -125,9 +147,9 @@ function cm-build --description "Compile CatMenu (-c Release) preserving real HO
     popd
 end
 
-function cm-audit --description "Run the 100% read-only 12-gate CatMenu safeguard auditor"
+function cm-audit --description "Run the 100% read-only CatMenu safeguard auditor"
     __cm_prepare_env
-    set -l py (__cm_python)
+    set -l py (_cm_python)
     "$py" "$CATMENU_DIR/tools/audit_safeguards.py" $argv
 end
 
@@ -144,8 +166,13 @@ function cm-verify --description "Consolidated verification pass: dotnet build, 
     end
 
     echo "[cm-verify 2/4] pytest -q"
-    set -l py (__cm_python)
-    "$py" -m pytest -q
+    set -l py (_cm_python)
+    set -l pt (_cm_pytest)
+    if test -n "$pt"; and test -x "$pt"
+        "$pt" -q
+    else
+        "$py" -m pytest -q
+    end
     set rc $status
     if test $rc -ne 0
         popd
@@ -162,7 +189,7 @@ function cm-verify --description "Consolidated verification pass: dotnet build, 
         end
     end
 
-    echo "[cm-verify 4/4] cm-audit (12 read-only gates)"
+    echo "[cm-verify 4/4] cm-audit (read-only safeguard gates)"
     "$py" "$CATMENU_DIR/tools/audit_safeguards.py"
     set rc $status
     popd

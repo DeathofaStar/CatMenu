@@ -234,7 +234,7 @@ namespace CatMenu.Features
         public bool AllowedInCoop { get; set; }
         public Action<int> Action { get; set; }
         public ConfigEntry<string> ConfigEntry { get; set; }
-        public KeyCode Key { get; private set; }
+        public UnityEngine.InputSystem.Key Key { get; private set; }
         public bool Ctrl { get; private set; }
         public bool Alt { get; private set; }
         public bool Shift { get; private set; }
@@ -243,14 +243,14 @@ namespace CatMenu.Features
         {
             get
             {
-                if (Key == KeyCode.None) return "(none)";
+                if (Key == UnityEngine.InputSystem.Key.None) return "(none)";
                 return (Ctrl ? "Ctrl+" : "") + (Alt ? "Alt+" : "") + (Shift ? "Shift+" : "") + Key;
             }
         }
 
         public void Parse(string spec)
         {
-            Key = KeyCode.None; Ctrl = Alt = Shift = false;
+            Key = UnityEngine.InputSystem.Key.None; Ctrl = Alt = Shift = false;
             if (string.IsNullOrWhiteSpace(spec) || spec.Equals("None", StringComparison.OrdinalIgnoreCase)) return;
             foreach (string part in spec.Split('+'))
             {
@@ -258,14 +258,33 @@ namespace CatMenu.Features
                 if (p.Equals("Ctrl", StringComparison.OrdinalIgnoreCase)) Ctrl = true;
                 else if (p.Equals("Alt", StringComparison.OrdinalIgnoreCase)) Alt = true;
                 else if (p.Equals("Shift", StringComparison.OrdinalIgnoreCase)) Shift = true;
-                else if (Enum.TryParse<KeyCode>(p, true, out var parsed)) Key = parsed;
+                else if (TryParseKey(p, out var parsed)) Key = parsed;
             }
         }
 
-        public void Assign(KeyCode key, bool ctrl, bool alt, bool shift)
+        private static bool TryParseKey(string token, out UnityEngine.InputSystem.Key key)
+        {
+            if (string.IsNullOrWhiteSpace(token)) { key = UnityEngine.InputSystem.Key.None; return false; }
+            string normalized = token switch
+            {
+                "Return" => "Enter",
+                "KeypadEnter" => "NumpadEnter",
+                "LeftControl" => "LeftCtrl",
+                "RightControl" => "RightCtrl",
+                "LeftCommand" => "LeftMeta",
+                "RightCommand" => "RightMeta",
+                "AltGr" => "RightAlt",
+                _ => token.StartsWith("Alpha", StringComparison.OrdinalIgnoreCase) && token.Length == 6
+                    ? "Digit" + token[5]
+                    : token
+            };
+            return Enum.TryParse(normalized, true, out key);
+        }
+
+        public void Assign(UnityEngine.InputSystem.Key key, bool ctrl, bool alt, bool shift)
         {
             Key = key; Ctrl = ctrl; Alt = alt; Shift = shift;
-            if (ConfigEntry != null) ConfigEntry.Value = key == KeyCode.None ? "None" : DisplayText;
+            if (ConfigEntry != null) ConfigEntry.Value = key == UnityEngine.InputSystem.Key.None ? "None" : DisplayText;
         }
 
         public void ResetToDefault()
@@ -277,6 +296,31 @@ namespace CatMenu.Features
 
     public static class HotkeyManager
     {
+        private static readonly UnityEngine.InputSystem.Key[] RebindableKeys =
+        {
+            UnityEngine.InputSystem.Key.F1, UnityEngine.InputSystem.Key.F2, UnityEngine.InputSystem.Key.F3, UnityEngine.InputSystem.Key.F4,
+            UnityEngine.InputSystem.Key.F5, UnityEngine.InputSystem.Key.F6, UnityEngine.InputSystem.Key.F7, UnityEngine.InputSystem.Key.F8,
+            UnityEngine.InputSystem.Key.F9, UnityEngine.InputSystem.Key.F10, UnityEngine.InputSystem.Key.F11, UnityEngine.InputSystem.Key.F12,
+            UnityEngine.InputSystem.Key.A, UnityEngine.InputSystem.Key.B, UnityEngine.InputSystem.Key.C, UnityEngine.InputSystem.Key.D,
+            UnityEngine.InputSystem.Key.E, UnityEngine.InputSystem.Key.F, UnityEngine.InputSystem.Key.G, UnityEngine.InputSystem.Key.H,
+            UnityEngine.InputSystem.Key.I, UnityEngine.InputSystem.Key.J, UnityEngine.InputSystem.Key.K, UnityEngine.InputSystem.Key.L,
+            UnityEngine.InputSystem.Key.M, UnityEngine.InputSystem.Key.N, UnityEngine.InputSystem.Key.O, UnityEngine.InputSystem.Key.P,
+            UnityEngine.InputSystem.Key.Q, UnityEngine.InputSystem.Key.R, UnityEngine.InputSystem.Key.S, UnityEngine.InputSystem.Key.T,
+            UnityEngine.InputSystem.Key.U, UnityEngine.InputSystem.Key.V, UnityEngine.InputSystem.Key.W, UnityEngine.InputSystem.Key.X,
+            UnityEngine.InputSystem.Key.Y, UnityEngine.InputSystem.Key.Z,
+            UnityEngine.InputSystem.Key.Digit0, UnityEngine.InputSystem.Key.Digit1, UnityEngine.InputSystem.Key.Digit2, UnityEngine.InputSystem.Key.Digit3,
+            UnityEngine.InputSystem.Key.Digit4, UnityEngine.InputSystem.Key.Digit5, UnityEngine.InputSystem.Key.Digit6, UnityEngine.InputSystem.Key.Digit7,
+            UnityEngine.InputSystem.Key.Digit8, UnityEngine.InputSystem.Key.Digit9,
+            UnityEngine.InputSystem.Key.PageUp, UnityEngine.InputSystem.Key.PageDown, UnityEngine.InputSystem.Key.Home, UnityEngine.InputSystem.Key.End,
+            UnityEngine.InputSystem.Key.Insert, UnityEngine.InputSystem.Key.Tab, UnityEngine.InputSystem.Key.Space, UnityEngine.InputSystem.Key.Enter,
+            UnityEngine.InputSystem.Key.NumpadEnter, UnityEngine.InputSystem.Key.UpArrow, UnityEngine.InputSystem.Key.DownArrow,
+            UnityEngine.InputSystem.Key.LeftArrow, UnityEngine.InputSystem.Key.RightArrow,
+            UnityEngine.InputSystem.Key.Backquote, UnityEngine.InputSystem.Key.Minus, UnityEngine.InputSystem.Key.Equals,
+            UnityEngine.InputSystem.Key.LeftBracket, UnityEngine.InputSystem.Key.RightBracket, UnityEngine.InputSystem.Key.Backslash,
+            UnityEngine.InputSystem.Key.Semicolon, UnityEngine.InputSystem.Key.Quote, UnityEngine.InputSystem.Key.Comma,
+            UnityEngine.InputSystem.Key.Period, UnityEngine.InputSystem.Key.Slash
+        };
+
         public static readonly List<HotkeyBinding> Bindings = new List<HotkeyBinding>();
         public static HotkeyBinding ToggleMenuBinding { get; private set; }
         public static HotkeyBinding ToggleCoachOverlayBinding { get; private set; }
@@ -331,25 +375,43 @@ namespace CatMenu.Features
         public static string BindingLabelFor(string id) =>
             Bindings.FirstOrDefault(b => b.Id == id)?.DisplayText ?? "(none)";
 
+        private static bool IsKeyPressed(UnityEngine.InputSystem.Keyboard kb, UnityEngine.InputSystem.Key key)
+        {
+            if (kb == null || key == UnityEngine.InputSystem.Key.None) return false;
+            try { var ctrl = kb[key]; return ctrl != null && ctrl.isPressed; }
+            catch { return false; }
+        }
+
+        private static bool WasKeyPressedThisFrame(UnityEngine.InputSystem.Keyboard kb, UnityEngine.InputSystem.Key key)
+        {
+            if (kb == null || key == UnityEngine.InputSystem.Key.None) return false;
+            try { var ctrl = kb[key]; return ctrl != null && ctrl.wasPressedThisFrame; }
+            catch { return false; }
+        }
+
         public static void PollInput()
         {
-            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-            bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb == null) return;
+
+            bool ctrl = IsKeyPressed(kb, UnityEngine.InputSystem.Key.LeftCtrl) || IsKeyPressed(kb, UnityEngine.InputSystem.Key.RightCtrl);
+            bool alt = IsKeyPressed(kb, UnityEngine.InputSystem.Key.LeftAlt) || IsKeyPressed(kb, UnityEngine.InputSystem.Key.RightAlt);
+            bool shift = IsKeyPressed(kb, UnityEngine.InputSystem.Key.LeftShift) || IsKeyPressed(kb, UnityEngine.InputSystem.Key.RightShift);
 
             if (RebindingTarget != null)
             {
-                if (Input.GetKeyDown(KeyCode.Escape)) { RebindingTarget = null; return; }
-                if (Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Delete))
+                if (WasKeyPressedThisFrame(kb, UnityEngine.InputSystem.Key.Escape)) { RebindingTarget = null; return; }
+                if (WasKeyPressedThisFrame(kb, UnityEngine.InputSystem.Key.Backspace) || WasKeyPressedThisFrame(kb, UnityEngine.InputSystem.Key.Delete))
                 {
-                    RebindingTarget.Assign(KeyCode.None, false, false, false);
+                    RebindingTarget.Assign(UnityEngine.InputSystem.Key.None, false, false, false);
                     RebindingTarget = null;
                     return;
                 }
-                foreach (KeyCode kc in Enum.GetValues(typeof(KeyCode)))
+                for (int i = 0; i < RebindableKeys.Length; i++)
                 {
-                    if (kc == KeyCode.None || IsModifierKey(kc) || !Input.GetKeyDown(kc)) continue;
-                    RebindingTarget.Assign(kc, ctrl, alt, shift);
+                    var k = RebindableKeys[i];
+                    if (!WasKeyPressedThisFrame(kb, k)) continue;
+                    RebindingTarget.Assign(k, ctrl, alt, shift);
                     ToastBus.Push($"{RebindingTarget.Label} -> {RebindingTarget.DisplayText}");
                     RebindingTarget = null;
                     return;
@@ -360,7 +422,7 @@ namespace CatMenu.Features
             if (IsTextInputFocused != null && IsTextInputFocused())
             {
                 // Still allow F1 ToggleMenu to close menu while TMP_InputField has focus
-                if (ToggleMenuBinding != null && ToggleMenuBinding.Key != KeyCode.None && Input.GetKeyDown(ToggleMenuBinding.Key))
+                if (ToggleMenuBinding != null && ToggleMenuBinding.Key != UnityEngine.InputSystem.Key.None && WasKeyPressedThisFrame(kb, ToggleMenuBinding.Key))
                     ToggleMenuBinding.Action?.Invoke(1);
                 return;
             }
@@ -369,7 +431,7 @@ namespace CatMenu.Features
             for (int i = 0; i < Bindings.Count; i++)
             {
                 var b = Bindings[i];
-                if (b.Key == KeyCode.None || !Input.GetKeyDown(b.Key)) continue;
+                if (b.Key == UnityEngine.InputSystem.Key.None || !WasKeyPressedThisFrame(kb, b.Key)) continue;
                 if (!b.IgnoreModifiers && (b.Ctrl != ctrl || b.Alt != alt || b.Shift != shift)) continue;
                 if (CoopSyncService.InCoop && !b.AllowedInCoop)
                 {
@@ -381,9 +443,5 @@ namespace CatMenu.Features
                 return;
             }
         }
-
-        private static bool IsModifierKey(KeyCode k) =>
-            k is KeyCode.LeftShift or KeyCode.RightShift or KeyCode.LeftAlt or KeyCode.RightAlt
-                or KeyCode.LeftControl or KeyCode.RightControl or KeyCode.LeftCommand or KeyCode.RightCommand or KeyCode.AltGr;
     }
 }

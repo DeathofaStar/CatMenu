@@ -460,6 +460,64 @@ def gate_12_zero_template_bleed(rep: AuditReport) -> None:
     rep.record(12, "Zero-Template-Bleed Full-Tree Scan", ok, "0 cross-project identifier hits" if ok else f"Hits: {hits[:8]}")
 
 
+def gate_13_il2cpp_parity_and_env_hygiene(rep: AuditReport) -> None:
+    issues: list[str] = []
+
+    # (a) CatMenu.ReferenceStubs defines UnityAction & UnityAction<T> as class (never delegate)
+    unity_stubs = REPO_ROOT / "tools" / "ReferenceStubs" / "UnityAndTmpStubs.cs"
+    if not unity_stubs.is_file():
+        issues.append("missing:tools/ReferenceStubs/UnityAndTmpStubs.cs")
+    else:
+        utxt = unity_stubs.read_text(encoding="utf-8")
+        if re.search(r"\bdelegate\s+void\s+UnityAction\b", utxt):
+            issues.append("UnityAction must be a class in ReferenceStubs, not delegate")
+        if not re.search(r"\bclass\s+UnityAction\b", utxt) or not re.search(r"\bclass\s+UnityAction<", utxt):
+            issues.append("ReferenceStubs missing class UnityAction / UnityAction<T0>")
+
+    # (b) CatMenu.csproj excludes dobby.dll and does not wildcard dotnet/*.dll
+    csproj = REPO_ROOT / "CatMenu.csproj"
+    if not csproj.is_file():
+        issues.append("missing:CatMenu.csproj")
+    else:
+        ctxt = csproj.read_text(encoding="utf-8")
+        if not re.search(r'(?:Exclude|Remove)="[^"]*dobby\.dll"', ctxt, re.IGNORECASE):
+            issues.append("CatMenu.csproj must exclude/remove dobby.dll")
+        if re.search(r'Include="[^"]*dotnet[/\\]\*\.dll"', ctxt, re.IGNORECASE):
+            issues.append("CatMenu.csproj must never wildcard dotnet/*.dll")
+
+    # (c) cm-helpers.fish prioritizes .venv/bin ahead of Toolbox/bin and defines _cm_python/_cm_pytest
+    cm_fish = REPO_ROOT / "tools" / "fish" / "cm-helpers.fish"
+    if not cm_fish.is_file():
+        issues.append("missing:tools/fish/cm-helpers.fish")
+    else:
+        ftxt = cm_fish.read_text(encoding="utf-8")
+        tb_idx = ftxt.find("Projects/Toolbox/bin")
+        venv_idx = ftxt.find("$CATMENU_DIR/.venv/bin")
+        if tb_idx < 0 or venv_idx < 0 or venv_idx < tb_idx:
+            issues.append("cm-helpers.fish must prepend .venv/bin AFTER Toolbox/bin so .venv/bin stays ahead")
+        if "function _cm_python" not in ftxt or "function _cm_pytest" not in ftxt:
+            issues.append("cm-helpers.fish missing _cm_python or _cm_pytest helper")
+
+    # (d) python3 -W error::RuntimeWarning -m trainer.basalt.model_registry --help emits 0 runpy RuntimeWarnings
+    proc = subprocess.run(
+        [sys.executable, "-W", "error::RuntimeWarning", "-m", "trainer.basalt.model_registry", "--help"],
+        cwd=str(REPO_ROOT),
+        text=True,
+        capture_output=True,
+        timeout=15,
+    )
+    if proc.returncode != 0:
+        issues.append(f"model_registry -W error::RuntimeWarning rc={proc.returncode}: {proc.stderr.strip()[:120]}")
+
+    ok = len(issues) == 0
+    rep.record(
+        13,
+        "IL2CPP Stub Parity, csproj Native Exclusion, .venv PATH & 0 runpy Warnings",
+        ok,
+        "UnityAction class, dobby.dll excluded, .venv ahead of Toolbox, 0 runpy warnings" if ok else "; ".join(issues[:6]),
+    )
+
+
 def main() -> int:
     rep = AuditReport()
     gate_1_hooks(rep)
@@ -474,8 +532,9 @@ def main() -> int:
     gate_10_pure_fish(rep)
     gate_11_save_realm_and_basalt_schema(rep)
     gate_12_zero_template_bleed(rep)
+    gate_13_il2cpp_parity_and_env_hygiene(rep)
 
-    print("=== CatMenu Read-Only Safeguard Audit (12 Gates) ===")
+    print("=== CatMenu Read-Only Safeguard Audit (13 Gates) ===")
     for num, title, ok, detail in rep.rows:
         tag = "PASS" if ok else "FAIL"
         print(f"  [Gate {num:02d}] [{tag}] {title} — {detail}")

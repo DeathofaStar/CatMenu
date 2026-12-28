@@ -289,15 +289,20 @@ namespace UnityEngine
         public static Camera[] allCameras { get; set; } = Array.Empty<Camera>();
     }
 
+    public enum ParticleSystemStopBehavior
+    {
+        StopEmittingAndClear = 0,
+        StopEmitting = 1
+    }
+
     public class ParticleSystem : Component
     {
-        public void Stop(bool withChildren = true) { }
+        public void Stop(bool withChildren, ParticleSystemStopBehavior stopBehavior) { }
         public void Clear(bool withChildren = true) { }
     }
 
     public class AudioListener : Behaviour
     {
-        public static bool pause { get; set; }
         public static float volume { get; set; } = 1f;
     }
 
@@ -324,8 +329,6 @@ namespace UnityEngine
         public static Vector2 mouseScrollDelta => Vector2.zero;
         public static bool anyKeyDown => false;
         public static string inputString => "";
-        public static bool GetKeyDown(KeyCode key) => false;
-        public static bool GetKey(KeyCode key) => false;
         public static bool GetMouseButtonDown(int button) => false;
         public static bool GetMouseButton(int button) => false;
         public static bool GetMouseButtonUp(int button) => false;
@@ -334,7 +337,7 @@ namespace UnityEngine
     public static class Application
     {
         public static int targetFrameRate { get; set; } = -1;
-        public static bool runInBackground { get; set; } = true;
+        public static bool runInBackground => true;
     }
 
     public static class QualitySettings
@@ -343,10 +346,68 @@ namespace UnityEngine
     }
 }
 
+namespace UnityEngine.InputSystem.Controls
+{
+    public class ButtonControl : Il2CppObjectBase
+    {
+        public bool isPressed { get; set; }
+        public bool wasPressedThisFrame { get; set; }
+        public bool wasReleasedThisFrame { get; set; }
+    }
+
+    public class KeyControl : ButtonControl { }
+}
+
+namespace UnityEngine.InputSystem
+{
+    using UnityEngine.InputSystem.Controls;
+
+    public enum Key
+    {
+        None = 0, Space = 1, Enter = 2, Tab = 3, Backquote = 4, Quote = 5,
+        Semicolon = 6, Comma = 7, Period = 8, Slash = 9, Backslash = 10,
+        LeftBracket = 11, RightBracket = 12, Minus = 13, Equals = 14,
+        A = 15, B = 16, C = 17, D = 18, E = 19, F = 20, G = 21, H = 22,
+        I = 23, J = 24, K = 25, L = 26, M = 27, N = 28, O = 29, P = 30,
+        Q = 31, R = 32, S = 33, T = 34, U = 35, V = 36, W = 37, X = 38,
+        Y = 39, Z = 40,
+        Digit1 = 41, Digit2 = 42, Digit3 = 43, Digit4 = 44, Digit5 = 45,
+        Digit6 = 46, Digit7 = 47, Digit8 = 48, Digit9 = 49, Digit0 = 50,
+        LeftShift = 51, RightShift = 52, LeftAlt = 53, RightAlt = 54,
+        LeftCtrl = 55, RightCtrl = 56, LeftMeta = 57, RightMeta = 58,
+        Escape = 60, LeftArrow = 61, RightArrow = 62, UpArrow = 63, DownArrow = 64,
+        Backspace = 65, PageDown = 66, PageUp = 67, Home = 68, End = 69,
+        Insert = 70, Delete = 71, NumpadEnter = 77,
+        F1 = 94, F2 = 95, F3 = 96, F4 = 97, F5 = 98, F6 = 99,
+        F7 = 100, F8 = 101, F9 = 102, F10 = 103, F11 = 104, F12 = 105
+    }
+
+    public class Keyboard : Il2CppObjectBase
+    {
+        public static Keyboard current { get; set; }
+        public KeyControl this[Key key] => null;
+    }
+}
+
 namespace UnityEngine.Events
 {
-    public delegate void UnityAction();
-    public delegate void UnityAction<T0>(T0 arg0);
+    public class UnityAction : Il2CppObjectBase
+    {
+        private readonly Action _action;
+        public UnityAction(Action action) { _action = action; }
+        public UnityAction(IntPtr ptr) : base(ptr) { }
+        public void Invoke() => _action?.Invoke();
+        public static implicit operator UnityAction(Action action) => action == null ? null : new UnityAction(action);
+    }
+
+    public class UnityAction<T0> : Il2CppObjectBase
+    {
+        private readonly Action<T0> _action;
+        public UnityAction(Action<T0> action) { _action = action; }
+        public UnityAction(IntPtr ptr) : base(ptr) { }
+        public void Invoke(T0 arg0) => _action?.Invoke(arg0);
+        public static implicit operator UnityAction<T0>(Action<T0> action) => action == null ? null : new UnityAction<T0>(action);
+    }
 
     public class UnityEventBase : Il2CppObjectBase
     {
@@ -357,14 +418,14 @@ namespace UnityEngine.Events
     {
         private readonly List<UnityAction> _listeners = new List<UnityAction>();
         public void AddListener(UnityAction call) { if (call != null) _listeners.Add(call); }
-        public void Invoke() { foreach (var l in _listeners) l(); }
+        public void Invoke() { foreach (var l in _listeners) l?.Invoke(); }
     }
 
     public class UnityEvent<T0> : UnityEventBase
     {
         private readonly List<UnityAction<T0>> _listeners = new List<UnityAction<T0>>();
         public void AddListener(UnityAction<T0> call) { if (call != null) _listeners.Add(call); }
-        public void Invoke(T0 arg0) { foreach (var l in _listeners) l(arg0); }
+        public void Invoke(T0 arg0) { foreach (var l in _listeners) l?.Invoke(arg0); }
     }
 }
 

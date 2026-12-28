@@ -6,6 +6,7 @@ using UnityEngine;
 namespace TugOfWar.Core
 {
     public enum Team { Player = 0, Enemy = 1, Neutral = 2 }
+    public class IDamageable : Il2CppObjectBase { }
     public static class PlayerSeat { public static int Local => 0; }
     public static class PeQa { public static void WinFight() { } }
     public static class PeQaHotkeys { }
@@ -69,7 +70,7 @@ namespace TugOfWar.Cards.Catalog
         public string EffectId { get; set; }
         public string VariantId { get; set; }
         public string VariantName { get; set; }
-        public object Rarity { get; set; } = "Common";
+        public TugOfWar.Buildings.BuildingRarity Rarity { get; set; }
     }
 
     public static class BlueprintRegistry
@@ -91,18 +92,42 @@ namespace TugOfWar.Cards
 {
     public enum TargetingMode
     {
-        None = 0, Lane = 1, GroundTile = 2, FriendlyUnit = 3,
-        EnemyUnit = 4, FriendlyBuilding = 5, EnemyBuilding = 6, YardFootprint = 7
+        None = 0,
+        Tile = 1,
+        Building = 2,
+        Lane = 3,
+        Unit = 4
+    }
+
+    public enum CardTag
+    {
+        None = 0,
+        Bloomwardens = 1,
+        IronConcord = 2,
+        HollowChoir = 3
+    }
+
+    public enum CardRarity
+    {
+        Common = 0,
+        Uncommon = 1,
+        Rare = 2,
+        Epic = 3,
+        Legendary = 4
     }
 
     public enum CardType { Spell = 0, Building = 1, Curse = 2 }
 
     public struct CardPlayContext
     {
-        public TugOfWar.Core.Team Team;
-        public int Lane;
-        public int TileX;
-        public int TileY;
+        public TugOfWar.Core.Team Team { get; set; }
+        public Vector2Int Tile { get; set; }
+        public Vector2 Point { get; set; }
+        public bool HasPoint { get; set; }
+        public TugOfWar.Core.IDamageable Building { get; set; }
+        public TugOfWar.Core.IDamageable Unit { get; set; }
+        public int Lane { get; set; }
+        public Vector2 PointOrTileCenter => HasPoint ? Point : new Vector2(Tile.x + 0.5f, Tile.y + 0.5f);
     }
 
     public class CardEffect : Il2CppObjectBase
@@ -116,12 +141,12 @@ namespace TugOfWar.Cards
         public string CatalogId { get; set; }
         public string DisplayName { get; set; }
         public CardType Type { get; set; }
-        public object Rarity { get; set; } = "Common";
+        public CardRarity Rarity { get; set; }
         public int Cost { get; set; }
         public TugOfWar.Buildings.BuildingDefinition BuildingTarget { get; set; }
         public bool TemperUpgraded { get; set; }
-        public object ChromeRace { get; set; } = "";
-        public object Pool { get; set; } = "";
+        public CardTag ChromeRace { get; set; }
+        public CardTag Pool { get; set; }
         public CardEffect Effect { get; set; } = new CardEffect();
     }
 
@@ -134,18 +159,19 @@ namespace TugOfWar.Cards
     public class DeckState : Il2CppSystem.Object
     {
         public Il2CppSystem.Collections.Generic.List<BeltSlot> _belt { get; set; } = new Il2CppSystem.Collections.Generic.List<BeltSlot>();
+        public int HauntingCurseCount { get; set; }
+        public bool CurseRiding() => HauntingCurseCount > 0;
         public void Tick(float dt) { }
-        public static bool IsHauntingCurse(CardDefinition c) => false;
     }
 
     public static class CardCost
     {
-        public static int SpellCostOf(CardDefinition c) => c?.Cost ?? 0;
-        public static int ListedSpellCostOf(CardDefinition c) => c?.Cost ?? 0;
-        public static int DiscountedSpellCostOf(CardDefinition c) => c?.Cost ?? 0;
-        public static bool IsSpellAffordable(CardDefinition c) => true;
-        public static bool TryPaySpellCost(CardDefinition c) => true;
-        public static bool TryPaySpellCost(CardDefinition c, object pool, out int paidFromPool) { paidFromPool = 0; return true; }
+        public static int SpellCostOf(CardDefinition card) => card?.Cost ?? 0;
+        public static int ListedSpellCostOf(CardDefinition card) => card?.Cost ?? 0;
+        public static int DiscountedSpellCostOf(CardDefinition card, float costMultiplier) => (int)Math.Round((card?.Cost ?? 0) * costMultiplier);
+        public static bool IsSpellAffordable(CardDefinition card) => true;
+        public static bool TryPaySpellCost(CardDefinition card) => true;
+        public static bool TryPaySpellCost(CardDefinition card, object pool, out int paidFromPool) { paidFromPool = 0; return true; }
         public static float BuildResourceCostOf(TugOfWar.Buildings.BuildingDefinition b) => 0f;
         public static bool IsBuildAffordable(TugOfWar.Buildings.BuildingDefinition b) => true;
     }
@@ -180,13 +206,22 @@ namespace TugOfWar.Buildings.Accords
 
 namespace TugOfWar.Buildings
 {
+    public enum BuildingRarity
+    {
+        Common = 0,
+        Uncommon = 1,
+        Rare = 2,
+        Epic = 3,
+        Legendary = 4
+    }
+
     public class BuildingDefinition : UnityEngine.Object
     {
         public string CatalogId { get; set; }
         public string _catalogId { get; set; }
         public string DisplayName { get; set; }
         public string TextKey { get; set; }
-        public object Rarity { get; set; } = "Common";
+        public BuildingRarity Rarity { get; set; }
         public Vector2Int Size { get; set; } = Vector2Int.one;
     }
 
@@ -233,11 +268,20 @@ namespace TugOfWar.Races
 
 namespace TugOfWar.Relics
 {
+    public enum RelicRarity
+    {
+        Common = 0,
+        Uncommon = 1,
+        Rare = 2,
+        Boss = 3,
+        Event = 4
+    }
+
     public class RelicDefinition : Il2CppObjectBase
     {
         public string Id { get; set; }
         public string DisplayName { get; set; }
-        public object Rarity { get; set; } = "Common";
+        public RelicRarity Rarity { get; set; }
         public string RaceId { get; set; } = "";
         public void OnAcquired(TugOfWar.Run.RunState run) { }
     }
@@ -247,7 +291,7 @@ namespace TugOfWar.Relics
         public Il2CppSystem.Collections.Generic.List<RelicDefinition> _relics { get; set; } = new Il2CppSystem.Collections.Generic.List<RelicDefinition>();
         public int Count => _relics.Count;
         public void Add(RelicDefinition def) => _relics.Add(def);
-        public bool Remove(RelicDefinition def) => _relics.Remove(def);
+        public void Remove(RelicDefinition def) => _relics.Remove(def);
         public void Recompute() { }
     }
 
@@ -432,15 +476,15 @@ namespace TugOfWar.Run
     public class Codex : Il2CppObjectBase
     {
         public static string UpgradedTierSuffix => "+";
-        public Il2CppSystem.Collections.Generic.List<TugOfWar.Buildings.BuildingDefinition> _unlocked { get; set; }
-            = new Il2CppSystem.Collections.Generic.List<TugOfWar.Buildings.BuildingDefinition>();
+        public Il2CppSystem.Collections.Generic.HashSet<TugOfWar.Buildings.BuildingDefinition> _unlocked { get; set; }
+            = new Il2CppSystem.Collections.Generic.HashSet<TugOfWar.Buildings.BuildingDefinition>();
         public Il2CppSystem.Collections.Generic.List<TugOfWar.Buildings.BuildingDefinition> _unlockedInIdOrder { get; set; }
             = new Il2CppSystem.Collections.Generic.List<TugOfWar.Buildings.BuildingDefinition>();
         public int _unlockedInIdOrderRevision { get; set; }
         public Il2CppSystem.Collections.Generic.Dictionary<TugOfWar.Buildings.BuildingDefinition, Il2CppSystem.Collections.Generic.HashSet<string>> _appliedBlueprints { get; set; }
             = new Il2CppSystem.Collections.Generic.Dictionary<TugOfWar.Buildings.BuildingDefinition, Il2CppSystem.Collections.Generic.HashSet<string>>();
 
-        public bool UnlockWithoutDiscovery(TugOfWar.Buildings.BuildingDefinition d) { if (_unlocked.Contains(d)) return false; _unlocked.Add(d); return true; }
+        public bool UnlockWithoutDiscovery(TugOfWar.Buildings.BuildingDefinition d) { if (_unlocked.Contains(d)) return false; _unlocked.Add(d); _unlockedInIdOrder.Add(d); return true; }
         public void Changed() { }
         public static bool IsRefitEffectId(string id) => id != null && id.StartsWith("refit:");
         public static bool IsUpgradedTierEffectId(string id) => id != null && id.EndsWith("+");
@@ -500,7 +544,7 @@ namespace TugOfWar.Run
     public static class LatticeContent
     {
         public static Il2CppSystem.Collections.Generic.List<LatticeInvestment> _all { get; set; } = new Il2CppSystem.Collections.Generic.List<LatticeInvestment>();
-        public static Il2CppSystem.Collections.Generic.List<LatticeInvestment> All => _all;
+        public static Il2CppSystem.Collections.Generic.IReadOnlyList<LatticeInvestment> All => new Il2CppSystem.Collections.Generic.IReadOnlyList<LatticeInvestment>();
         public static string Cartographer => "cartographer";
         public static string OpenBidding => "open_bidding";
         public static string BeltGearing => "belt_gearing";
@@ -547,13 +591,28 @@ namespace TugOfWar.Run
 
     public static class RunSave
     {
-        public static string ToJson(RunState r) => r == null ? "{}" : $"{{\"RunId\":\"{r.RunId}\",\"Gold\":{r.Gold},\"CurrentAct\":{r.CurrentAct},\"CurrentFloor\":{r.CurrentFloor},\"TrialLevel\":{r.TrialLevel}}}";
-        public static RunState FromJson(string json, bool migrate) => new RunState();
-        public static void Save(RunState r) { }
+        public static string PlayerSlot { get; set; } = "default";
+        public static string Slot => PlayerSlot;
+        public static string SlotPath => "";
+        public static bool Has() => false;
+        public static bool SlotOfferable() => false;
+        public static object PeekSummary() => null;
+        public static string PeekRunId() => "";
+        public static string PeekRaw() => "";
+        public static void RestoreRaw(string rawJson) { }
+        public static void Clear() { }
+        public static void ClearSlot() { }
+        public static string ReadSlot(string slot) => "";
+        public static void WriteSlot(string slot, string json) { }
+        public static void DeleteSlot(string slot) { }
+        public static void Save(RunState run, bool allowPendingReward = false) { }
         public static RunState Load() => null;
-        public static bool HasActiveRun() => false;
-        public static void Delete() { }
-        public static void ShareLive(RunState r) { }
+        public static string ToJson(RunState run) => run == null ? "{}" : $"{{\"RunId\":\"{run.RunId}\",\"Gold\":{run.Gold},\"CurrentAct\":{run.CurrentAct},\"CurrentFloor\":{run.CurrentFloor},\"TrialLevel\":{run.TrialLevel}}}";
+        public static string ToFightJson(RunState run) => ToJson(run);
+        public static RunState FromJson(string json, bool slotBacked) => new RunState();
+        public static RunState FromSlotJson(string json) => new RunState();
+        public static RunState FromFightKitJson(string json) => new RunState();
+        public static void ShareLive(RunState run) { }
         public static bool IsForeignRaceCard(TugOfWar.Cards.CardDefinition c, TugOfWar.Races.RaceDefinition race) => false;
     }
 
@@ -641,7 +700,7 @@ namespace TugOfWar.Bootstrap.Coop
 
 namespace TugOfWar.Bootstrap
 {
-    public enum RaceChoice { Bloomwarden = 0, IronConcord = 1, HollowChoir = 2 }
+    public enum RaceChoice { Bloomwardens = 0, IronConcord = 1, HollowChoir = 2 }
 
     public static class RaceChoices { public static string IdOf(RaceChoice rc) => rc.ToString(); }
 
@@ -844,10 +903,10 @@ namespace TugOfWar.UI
         public Il2CppSystem.Object _deck { get; set; }
     }
 
-    public static class WallButtonUI
+    public class WallButtonUI : MonoBehaviour
     {
-        public static int CheapestWallPrice() => 3;
-        public static int CheapestWallCost() => 3;
+        public int CheapestWallCost(TugOfWar.Battle.BattleController bc) => 3;
+        public static int CheapestWallPrice(TugOfWar.Cards.CardDefinition card, TugOfWar.Battle.BattleController bc) => 3;
     }
 
     public class RaceSelectController : MonoBehaviour

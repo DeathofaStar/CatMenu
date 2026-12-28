@@ -302,8 +302,13 @@ namespace CatMenu.GameBridge
 
                 try
                 {
-                    if (r.Codex._appliedBlueprints.TryGetValue(def, out var set) && set != null)
-                        foreach (string id in set) eb.EffectIds.Add(id);
+                    foreach (var bp in CatalogIndex.GetAppliedBlueprints(def))
+                        if (!string.IsNullOrEmpty(bp.Id)) eb.EffectIds.Add(bp.Id);
+                    if (r.Codex != null && r.Codex.IsRefit(def))
+                    {
+                        string refitId = Codex.RefitEffectIdOf(def);
+                        if (!string.IsNullOrEmpty(refitId)) eb.EffectIds.Add(refitId);
+                    }
                 }
                 catch { }
 

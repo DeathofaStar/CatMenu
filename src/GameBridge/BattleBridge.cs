@@ -253,12 +253,15 @@ namespace CatMenu.GameBridge
                     if (slot == null || card == null) continue;
                     string cid = RunContext.Safe(() => card.CatalogId);
                     int cost = 0;
-                    try { cost = CardCost.DiscountedSpellCostOf(card); }
+                    try { cost = CardCost.SpellCostOf(card); }
                     catch { try { cost = card.Cost; } catch { } }
                     TargetingMode mode = TargetingMode.None;
                     try { if (card.Effect != null) mode = card.Effect.Targeting; } catch { }
-                    bool isCurse = RunContext.Safe(() => card.Type.ToString()).IndexOf("Curse", StringComparison.OrdinalIgnoreCase) >= 0;
-                    try { isCurse |= DeckState.IsHauntingCurse(card); } catch { }
+                    bool isCurse = false;
+                    try { isCurse = card.Type == CardType.Curse; } catch { }
+                    if (!isCurse)
+                        isCurse = RunContext.Safe(() => card.Type.ToString()).IndexOf("Curse", StringComparison.OrdinalIgnoreCase) >= 0
+                                  || cid.IndexOf("curse", StringComparison.OrdinalIgnoreCase) >= 0;
 
                     float normX = n > 1 ? (float)i / (n - 1) : 0.5f;
                     float ttl = Math.Max(0.2f, (1f - normX) * 10f);
@@ -403,7 +406,73 @@ namespace CatMenu.GameBridge
 
         // ------------------------------------------------------------------ combat actions & cheats
 
-        public static BridgeResult<bool> PlayBeltCard(BeltCardSnapshot slotSnap, int lane, int tileX = 0, int tileY = 0)
+        public static bool HasTargetableUnit(int lane, bool friendly)
+        {
+            foreach (var u in InstanceRegistry.GetLiveUnits())
+            {
+                try
+                {
+                    if (u == null || u.IsDead) continue;
+                    if (lane >= 0 && u.LaneIndex != lane) continue;
+                    if (RunContext.IsPlayerTeam(u.Team) == friendly) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        public static bool HasTargetableBuilding(bool friendly)
+        {
+            foreach (var b in InstanceRegistry.GetLiveBuildings())
+            {
+                try
+                {
+                    if (b == null) continue;
+                    if (RunContext.IsPlayerTeam(b._team) == friendly) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private static TugOfWar.Core.IDamageable FindTargetableUnit(int lane, bool preferFriendly)
+        {
+            TugOfWar.Core.IDamageable fallback = null;
+            foreach (var u in InstanceRegistry.GetLiveUnits())
+            {
+                try
+                {
+                    if (u == null || u.IsDead) continue;
+                    var dmg = u.TryCast<TugOfWar.Core.IDamageable>();
+                    if (dmg == null) continue;
+                    if (RunContext.IsPlayerTeam(u.Team) == preferFriendly)
+                    {
+                        if (lane < 0 || u.LaneIndex == lane) return dmg;
+                        fallback ??= dmg;
+                    }
+                }
+                catch { }
+            }
+            return fallback;
+        }
+
+        private static TugOfWar.Core.IDamageable FindTargetableBuilding(bool preferFriendly)
+        {
+            foreach (var b in InstanceRegistry.GetLiveBuildings())
+            {
+                try
+                {
+                    if (b == null) continue;
+                    if (RunContext.IsPlayerTeam(b._team) != preferFriendly) continue;
+                    var dmg = b.TryCast<TugOfWar.Core.IDamageable>();
+                    if (dmg != null) return dmg;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        public static BridgeResult<bool> PlayBeltCard(BeltCardSnapshot slotSnap, int lane, int tileX = 0, int tileY = 0, bool preferFriendly = false)
         {
             if (!RunContext.InFight || slotSnap?.NativeSlot == null || slotSnap.NativeCard == null)
                 return BridgeResult<bool>.Fail("Card play requires active combat and valid belt slot.", "ERR_NO_FIGHT");
@@ -421,9 +490,12 @@ namespace CatMenu.GameBridge
                 {
                     Team = (TugOfWar.Core.Team)RunContext.PlayerTeamValue,
                     Lane = Math.Max(0, lane),
-                    TileX = tileX,
-                    TileY = tileY
+                    Tile = new Vector2Int(tileX, tileY)
                 };
+                if (slotSnap.Targeting == TargetingMode.Unit)
+                    ctx.Unit = FindTargetableUnit(lane, preferFriendly);
+                else if (slotSnap.Targeting == TargetingMode.Building)
+                    ctx.Building = FindTargetableBuilding(preferFriendly);
 
                 bool canResolve = true;
                 try { if (slotSnap.NativeCard.Effect != null) canResolve = slotSnap.NativeCard.Effect.CanResolve(slotSnap.NativeCard, ref ctx); } catch { }

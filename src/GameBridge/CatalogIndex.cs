@@ -167,8 +167,8 @@ namespace CatMenu.GameBridge
 
         private static string DetectCardRace(CardDefinition c)
         {
-            string a = RunContext.Safe(() => c.ChromeRace?.ToString());
-            string b = RunContext.Safe(() => c.Pool?.ToString());
+            string a = RunContext.Safe(() => c.ChromeRace.ToString());
+            string b = RunContext.Safe(() => c.Pool.ToString());
             var races = AllRaceIds();
             foreach (string raw in new[] { a, b })
             {
@@ -201,7 +201,7 @@ namespace CatMenu.GameBridge
                     try { canUp = CardUpgrades.Has(id); } catch { }
                     int cost = 0;
                     try { cost = c.Cost; } catch { }
-                    string rarity = RunContext.Safe(() => c.Rarity?.ToString());
+                    string rarity = RunContext.Safe(() => c.Rarity.ToString());
                     string type = RunContext.Safe(() => c.Type.ToString());
                     outList.Add(new CatalogEntry
                     {
@@ -253,7 +253,7 @@ namespace CatMenu.GameBridge
                         string race = DetectCardRace(c);
                         int cost = 0;
                         try { cost = c.Cost; } catch { }
-                        string rarity = RunContext.Safe(() => c.Rarity?.ToString());
+                        string rarity = RunContext.Safe(() => c.Rarity.ToString());
                         list.Add(new CatalogEntry
                         {
                             Id = id,
@@ -375,7 +375,7 @@ namespace CatMenu.GameBridge
                     var d = rels[i];
                     if (d == null) continue;
                     string race = RunContext.Safe(() => d.RaceId, "neutral");
-                    string rarity = RunContext.Safe(() => d.Rarity?.ToString());
+                    string rarity = RunContext.Safe(() => d.Rarity.ToString());
                     list.Add(new CatalogEntry
                     {
                         Id = RunContext.Safe(() => d.Id),
@@ -413,7 +413,7 @@ namespace CatMenu.GameBridge
                     if (id.Length == 0 || !seen.Add(id)) continue;
                     string race = RunContext.Safe(() => d.RaceId);
                     bool foreign = race.Length > 0 && !contentRaces.Contains(race);
-                    string rarity = RunContext.Safe(() => d.Rarity?.ToString());
+                    string rarity = RunContext.Safe(() => d.Rarity.ToString());
                     list.Add(new CatalogEntry
                     {
                         Id = id,
@@ -486,8 +486,10 @@ namespace CatMenu.GameBridge
             if (!(entry?.NativeObject is RelicDefinition d)) return BridgeResult<bool>.Fail("Relic reference stale; refresh list.", "ERR_STALE");
             try
             {
-                bool ok = r.Relics.Remove(d);
+                int before = r.Relics.Count;
+                r.Relics.Remove(d);
                 try { r.Relics.Recompute(); } catch { }
+                bool ok = r.Relics.Count < before;
                 return ok ? BridgeResult<bool>.Success(true, $"Removed relic {entry.Name}.") : BridgeResult<bool>.Fail("Relic already removed.", "ERR_NOT_FOUND");
             }
             catch (Exception e) { Plugin.LogWarn("RemoveRelic", e); return BridgeResult<bool>.Fail("Remove failed.", "ERR_RELIC_REMOVE"); }
@@ -529,6 +531,42 @@ namespace CatMenu.GameBridge
             return BuildingCandidateKeys(b).Select(NormalizeKey).Any(x => x.Length > 0 && na.Contains(x));
         }
 
+        private static List<BuildingDefinition> CollectUnlockedBuildings(RunState r)
+        {
+            var result = new List<BuildingDefinition>();
+            var unlocked = r?.Codex?._unlocked;
+            if (unlocked == null) return result;
+
+            var seenPtrs = new HashSet<IntPtr>();
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void ProbeList(Il2CppSystem.Collections.Generic.List<BuildingDefinition> list)
+            {
+                if (list == null) return;
+                int count = list.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var d = list[i];
+                    if (d == null) continue;
+                    bool isUnlocked = false;
+                    try { isUnlocked = unlocked.Contains(d); } catch { }
+                    if (!isUnlocked) continue;
+                    string cid = RunContext.Safe(() => d.CatalogId);
+                    if (!seenPtrs.Add(d.Pointer)) continue;
+                    if (cid.Length > 0 && !seenIds.Add(cid)) continue;
+                    result.Add(d);
+                }
+            }
+
+            try { ProbeList(r.Codex._unlockedInIdOrder); } catch { }
+            try { ProbeList(r.Race?.Buildings); } catch { }
+            foreach (var bset in GetBuildingSets())
+            {
+                try { ProbeList(bset?.All); } catch { }
+            }
+            return result;
+        }
+
         public static void RefreshOwnedBuildingCache()
         {
             var r = RunContext.Run;
@@ -537,16 +575,8 @@ namespace CatMenu.GameBridge
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                var unlocked = r.Codex?._unlocked;
-                if (unlocked != null)
-                {
-                    for (int i = 0; i < unlocked.Count; i++)
-                    {
-                        var d = unlocked[i];
-                        if (d != null)
-                            foreach (string k in BuildingCandidateKeys(d)) set.Add(k);
-                    }
-                }
+                foreach (var d in CollectUnlockedBuildings(r))
+                    foreach (string k in BuildingCandidateKeys(d)) set.Add(k);
             }
             catch { }
             _ownedBuildingIds = set;
@@ -565,15 +595,12 @@ namespace CatMenu.GameBridge
             if (r?.Codex?._unlocked == null) return list;
             try
             {
-                var unlocked = r.Codex._unlocked;
-                for (int i = 0; i < unlocked.Count; i++)
+                foreach (var d in CollectUnlockedBuildings(r))
                 {
-                    var d = unlocked[i];
-                    if (d == null) continue;
                     int tier = GetOverhaulTier(d);
                     int bps = 0;
                     try { if (r.Codex._appliedBlueprints.TryGetValue(d, out var set)) bps = Math.Max(0, set.Count - (tier > 0 ? 1 : 0)); } catch { }
-                    string det = RunContext.Safe(() => d.Rarity?.ToString());
+                    string det = RunContext.Safe(() => d.Rarity.ToString());
                     if (bps > 0) det += $"  {bps} blueprint{(bps == 1 ? "" : "s")}";
                     if (tier > 0) det += $"  overhaul {tier}";
                     list.Add(new CatalogEntry
@@ -634,15 +661,16 @@ namespace CatMenu.GameBridge
                             if (live == null && dir != null) try { live = dir.FindBuildingDef(id); } catch { }
                             var use = live ?? d;
                             bool foreign = FindRaceBuilding(r, id) == null;
+                            string rarity = RunContext.Safe(() => d.Rarity.ToString());
                             list.Add(new CatalogEntry
                             {
                                 Id = id,
                                 Name = BuildingName(use),
                                 Race = race,
-                                Rarity = RunContext.Safe(() => d.Rarity?.ToString()),
+                                Rarity = rarity,
                                 Footprint = BuildingSize(use),
                                 Foreign = foreign,
-                                Detail = $"{race}  {RunContext.Safe(() => d.Rarity?.ToString())}" + (foreign ? "  other race" : ""),
+                                Detail = $"{race}  {rarity}" + (foreign ? "  other race" : ""),
                                 NativeObject = use
                             });
                         }
@@ -746,7 +774,7 @@ namespace CatMenu.GameBridge
                         {
                             Id = id,
                             Name = RunContext.Safe(() => en.VariantName, RunContext.Safe(() => en.VariantId, id)),
-                            Detail = RunContext.Safe(() => en.Rarity?.ToString()) + (canUp ? "  upgradable" : ""),
+                            Detail = RunContext.Safe(() => en.Rarity.ToString()) + (canUp ? "  upgradable" : ""),
                             CanUpgrade = canUp
                         });
                     }
@@ -764,21 +792,26 @@ namespace CatMenu.GameBridge
             try
             {
                 if (!r.Codex._appliedBlueprints.TryGetValue(def, out var set) || set == null) return list;
-                foreach (string id in set)
+                string suffix = RunContext.Safe(() => Codex.UpgradedTierSuffix, "+");
+                var catalog = GetBlueprintCatalog(def);
+                for (int i = 0; i < catalog.Count; i++)
                 {
-                    if (string.IsNullOrEmpty(id)) continue;
-                    bool isRefit = false, isUp = false;
-                    try { isRefit = Codex.IsRefitEffectId(id); } catch { }
-                    if (isRefit) continue;
-                    try { isUp = Codex.IsUpgradedTierEffectId(id); } catch { }
-                    string baseId = isUp ? RunContext.Safe(() => Codex.BaseEffectIdOf(id), id) : id;
-                    bool canUp = !isUp && SafeHasBpTier(id);
+                    string baseId = catalog[i].Id;
+                    if (string.IsNullOrEmpty(baseId)) continue;
+                    string upId = baseId + suffix;
+                    bool hasUp = false, hasBase = false;
+                    try { hasUp = set.Contains(upId); } catch { }
+                    if (!hasUp) try { hasBase = set.Contains(baseId); } catch { }
+                    if (!hasUp && !hasBase) continue;
+
+                    string appliedId = hasUp ? upId : baseId;
+                    bool canUp = !hasUp && SafeHasBpTier(baseId);
                     list.Add(new CatalogEntry
                     {
-                        Id = id,
-                        Name = baseId + (isUp ? " (+)" : ""),
-                        Detail = isUp ? "upgraded" : (canUp ? "can upgrade" : ""),
-                        Upgraded = isUp,
+                        Id = appliedId,
+                        Name = baseId + (hasUp ? " (+)" : ""),
+                        Detail = hasUp ? "upgraded" : (canUp ? "can upgrade" : ""),
+                        Upgraded = hasUp,
                         CanUpgrade = canUp,
                         NativeObject = baseId
                     });

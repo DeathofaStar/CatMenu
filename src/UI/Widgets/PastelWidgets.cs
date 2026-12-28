@@ -146,7 +146,7 @@ namespace CatMenu.UI.Widgets
             btn.targetGraphic = bg;
             btn.colors = palette ?? PastelNoirTheme.PrimaryButtonColors;
             if (onClick != null)
-                btn.onClick.AddListener(() => onClick());
+                btn.onClick.AddListener((Action)(() => onClick()));
 
             var le = rt.gameObject.AddComponent<LayoutElement>();
             le.minWidth = minWidth;
@@ -244,12 +244,12 @@ namespace CatMenu.UI.Widgets
                     thickness: 1.2f);
             }
 
-            btn.onClick.AddListener(() =>
+            btn.onClick.AddListener((Action)(() =>
             {
                 bool next = !getter();
                 setter(next);
                 SyncVisual();
-            });
+            }));
             SyncVisual();
             return () => { SyncVisual(); return getter(); };
         }
@@ -310,8 +310,8 @@ namespace CatMenu.UI.Widgets
             input.caretColor = PastelNoirTheme.SakuraPink;
             input.selectionColor = PastelNoirTheme.ParseHex("#FFB3D945");
 
-            if (onChanged != null) input.onValueChanged.AddListener(val => onChanged(val));
-            if (onSubmitted != null) input.onSubmit.AddListener(val => onSubmitted(val));
+            if (onChanged != null) input.onValueChanged.AddListener((Action<string>)(val => onChanged(val)));
+            if (onSubmitted != null) input.onSubmit.AddListener((Action<string>)(val => onSubmitted(val)));
 
             TrackedInputFields.Add(input);
             return input;
@@ -379,11 +379,11 @@ namespace CatMenu.UI.Widgets
             slider.wholeNumbers = integerMode;
             slider.fillRect = fillArea;
             slider.targetGraphic = trackBg;
-            slider.onValueChanged.AddListener(v =>
+            slider.onValueChanged.AddListener((Action<float>)(v =>
             {
                 if (suppressCallbacks) return;
                 setter(integerMode ? Math.Round(v) : Math.Round(v, 2));
-            });
+            }));
 
             void Sync()
             {

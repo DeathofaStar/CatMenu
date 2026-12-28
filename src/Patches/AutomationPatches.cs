@@ -32,8 +32,6 @@ namespace CatMenu.Patches
             {
                 QualitySettings.vSyncCount = 0;
                 Application.targetFrameRate = -1;
-                Application.runInBackground = true;
-                AudioListener.pause = true;
                 AudioListener.volume = 0f;
                 Time.fixedDeltaTime = FixedWorkerStepSeconds;
 

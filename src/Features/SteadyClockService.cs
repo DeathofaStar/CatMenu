@@ -93,8 +93,22 @@ namespace CatMenu.Features
             InstanceRegistry.ActiveLatticeScreen = screen;
             try
             {
-                var all = LatticeContent._all ?? LatticeContent.All;
-                if (all == null) return;
+                var all = LatticeContent._all;
+                if (all == null)
+                {
+                    // Touching LatticeContent.All lazily initializes LatticeContent._all in TugOfWar.Runtime
+                    var ro = LatticeContent.All;
+                    all = LatticeContent._all;
+                    if (all == null)
+                    {
+                        if (ro != null)
+                        {
+                            for (int i = 0; i < ro.Count; i++)
+                                if (IsSteadyClock(ro[i])) return;
+                        }
+                        return;
+                    }
+                }
                 for (int i = 0; i < all.Count; i++) if (IsSteadyClock(all[i])) return;
                 _investment ??= CreateInvestment();
 

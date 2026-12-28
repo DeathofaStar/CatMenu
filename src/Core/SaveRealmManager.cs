@@ -252,7 +252,7 @@ namespace CatMenu.Core
             try
             {
                 BypassIsolationForHumanCheck = true;
-                return RunSave.HasActiveRun();
+                return RunSave.Has();
             }
             catch { return false; }
             finally { BypassIsolationForHumanCheck = false; }

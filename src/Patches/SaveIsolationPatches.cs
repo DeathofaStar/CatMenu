@@ -24,15 +24,25 @@ namespace CatMenu.Patches
         {
             var me = typeof(SaveIsolationPatches);
 
-            // 1. RunSave firewall: redirect all reads/writes/deletes in SaveRealm.AiIsolated to CatMenu_AI_Vault/ai_active_run.json
+            // 1. RunSave firewall: redirect all reads/writes/clears in SaveRealm.AiIsolated to CatMenu_AI_Vault/ai_active_run.json
             PatchRegistry.PatchMethod("Save Firewall", "RunSave.Save isolated routing", typeof(RunSave), "Save",
                 prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Save_Prefix)));
             PatchRegistry.PatchMethod("Save Firewall", "RunSave.Load isolated routing", typeof(RunSave), "Load",
                 prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Load_Prefix)), optional: true);
-            PatchRegistry.PatchMethod("Save Firewall", "RunSave.HasActiveRun isolated routing", typeof(RunSave), "HasActiveRun",
-                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_HasActiveRun_Prefix)), optional: true);
-            PatchRegistry.PatchMethod("Save Firewall", "RunSave.Delete isolated routing", typeof(RunSave), "Delete",
-                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Delete_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.Has isolated routing", typeof(RunSave), "Has",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Has_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.SlotOfferable isolated routing", typeof(RunSave), "SlotOfferable",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Has_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.Clear isolated routing", typeof(RunSave), "Clear",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Clear_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.ClearSlot isolated routing", typeof(RunSave), "ClearSlot",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Clear_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.DeleteSlot isolated routing", typeof(RunSave), "DeleteSlot",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_Clear_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.WriteSlot isolated routing", typeof(RunSave), "WriteSlot",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_WriteSlot_Prefix)), optional: true);
+            PatchRegistry.PatchMethod("Save Firewall", "RunSave.RestoreRaw isolated routing", typeof(RunSave), "RestoreRaw",
+                prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_RestoreRaw_Prefix)), optional: true);
             PatchRegistry.PatchMethod("Save Firewall", "RunSave.ShareLive block during AI/preview", typeof(RunSave), "ShareLive",
                 prefix: PatchRegistry.ResolveHandler(me, nameof(RunSave_ShareLive_Prefix)), optional: true);
 
@@ -105,14 +115,14 @@ namespace CatMenu.Patches
             }
         }
 
-        private static bool RunSave_Save_Prefix(RunState r)
+        private static bool RunSave_Save_Prefix(RunState __0)
         {
             if (EventsHistoryService.IsPreviewActive) return false;
             if (SaveRealmManager.Current == SaveRealm.AiIsolated)
             {
                 try
                 {
-                    var target = r ?? RunContext.Run;
+                    var target = __0 ?? RunContext.Run;
                     if (target != null)
                         AiVaultStore.WriteActiveRunJson(RunSave.ToJson(target));
                 }
@@ -133,7 +143,7 @@ namespace CatMenu.Patches
             return true;
         }
 
-        private static bool RunSave_HasActiveRun_Prefix(ref bool __result)
+        private static bool RunSave_Has_Prefix(ref bool __result)
         {
             if (SaveRealmManager.Current == SaveRealm.AiIsolated && !SaveRealmManager.BypassIsolationForHumanCheck)
             {
@@ -143,13 +153,37 @@ namespace CatMenu.Patches
             return true;
         }
 
-        private static bool RunSave_Delete_Prefix()
+        private static bool RunSave_Clear_Prefix()
         {
             if (EventsHistoryService.IsPreviewActive) return false;
             if (SaveRealmManager.Current == SaveRealm.AiIsolated)
             {
                 AiVaultStore.DeleteActiveRun();
                 return false; // Leave parked Human RunSave 100% intact!
+            }
+            return true;
+        }
+
+        private static bool RunSave_WriteSlot_Prefix(string __1)
+        {
+            if (EventsHistoryService.IsPreviewActive) return false;
+            if (SaveRealmManager.Current == SaveRealm.AiIsolated)
+            {
+                if (!string.IsNullOrEmpty(__1))
+                    AiVaultStore.WriteActiveRunJson(__1);
+                return false;
+            }
+            return true;
+        }
+
+        private static bool RunSave_RestoreRaw_Prefix(string __0)
+        {
+            if (EventsHistoryService.IsPreviewActive) return false;
+            if (SaveRealmManager.Current == SaveRealm.AiIsolated)
+            {
+                if (!string.IsNullOrEmpty(__0))
+                    AiVaultStore.WriteActiveRunJson(__0);
+                return false;
             }
             return true;
         }

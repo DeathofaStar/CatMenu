@@ -240,7 +240,7 @@ namespace CatMenu.UI
 
                 var btn = btnRt.gameObject.AddComponent<Button>();
                 btn.targetGraphic = earGraphic;
-                btn.onClick.AddListener(() => SelectTab(tabIdx));
+                btn.onClick.AddListener((Action)(() => SelectTab(tabIdx)));
 
                 var lblRt = PastelWidgets.CreateRect("Text", btnRt);
                 lblRt.anchorMin = Vector2.zero;
