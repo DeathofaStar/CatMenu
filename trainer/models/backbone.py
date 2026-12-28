@@ -150,20 +150,18 @@ class RelationalEntityEncoder(nn.Module):
         )
 
     def _compute_edge_bias(self, edges: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
-        # edges: [B, E=256, 3] -> returns [B, H, 96, 96] using opset-17 OneHot + MatMul (loop-free, scatter-free)
+        # edges: [B, E=256, 3] -> O(E * H) opset-17 ScatterElements(add) into [B, H, 96, 96]
+        bsz = edges.shape[0]
         src_idx = edges[..., 0].clamp(0, NUM_SOURCES - 1).long()
         dst_idx = edges[..., 1].clamp(0, NUM_SOURCES - 1).long()
         rel_idx = edges[..., 2].clamp(0, self.n_rel_types - 1).long()
         valid = ((edges[..., 0] >= 0) & (edges[..., 1] >= 0) & (edges[..., 2] >= 0)).to(dtype).unsqueeze(-1)
 
         edge_h = self.rel_bias(rel_idx).to(dtype) * valid  # [B, E, H]
-        src_oh = F.one_hot(src_idx, num_classes=NUM_SOURCES).to(dtype)  # [B, E, 96]
-        dst_oh = F.one_hot(dst_idx, num_classes=NUM_SOURCES).to(dtype)  # [B, E, 96]
-
-        # [B, H, 96, E] @ [B, H, E, 96] -> [B, H, 96, 96]
-        src_t = src_oh.transpose(1, 2).unsqueeze(1)  # [B, 1, 96, E]
-        weighted_dst = edge_h.permute(0, 2, 1).unsqueeze(-1) * dst_oh.unsqueeze(1)  # [B, H, E, 96]
-        return torch.matmul(src_t, weighted_dst)
+        flat_pair = (src_idx * NUM_SOURCES + dst_idx).unsqueeze(-1).expand(-1, -1, self.n_heads)  # [B, E, H]
+        bias_flat = torch.zeros((bsz, NUM_SOURCES * NUM_SOURCES, self.n_heads), dtype=dtype, device=edges.device)
+        bias_flat = bias_flat.scatter_add(1, flat_pair, edge_h)
+        return bias_flat.reshape(bsz, NUM_SOURCES, NUM_SOURCES, self.n_heads).permute(0, 3, 1, 2)
 
     def forward(self, tokens: torch.Tensor, entities_raw: torch.Tensor, edges: torch.Tensor) -> torch.Tensor:
         bsz, n_tok, _ = tokens.shape
@@ -174,12 +172,13 @@ class RelationalEntityEncoder(nn.Module):
         scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
         scores = scores + self._compute_edge_bias(edges, tokens.dtype)
 
-        # Keep token 0 always attendable so softmax never sees an all -inf row
-        active = entities_raw[..., 0] > 0.5
-        pad_keep = torch.zeros_like(active)
-        pad_keep[:, 0] = True
-        key_valid = (active | pad_keep).unsqueeze(1).unsqueeze(2)  # [B, 1, 1, N]
-        scores = scores.masked_fill(~key_valid, -1.0e4)
+        # Keep token 0 always attendable so softmax never sees an all -inf row (pure float32 mask for ONNX ORT)
+        active_f = (entities_raw[..., 0] > 0.5).to(tokens.dtype)
+        tok0_f = F.one_hot(
+            torch.zeros(bsz, dtype=torch.long, device=tokens.device), num_classes=n_tok
+        ).to(tokens.dtype)
+        key_valid = ((active_f + tok0_f) > 0.5).unsqueeze(1).unsqueeze(2)  # [B, 1, 1, N]
+        scores = torch.where(key_valid, scores, torch.full_like(scores, -1.0e4))
 
         attn = torch.softmax(scores, dim=-1)
         ctx = torch.matmul(attn, v).transpose(1, 2).reshape(bsz, n_tok, self.d_model)
@@ -189,26 +188,32 @@ class RelationalEntityEncoder(nn.Module):
 
 
 class YardAxialEncoder(nn.Module):
-    """2D 12x6 Yard depthwise-separable residual conv + Row/Column Axial Self-Attention."""
+    """2D 12x6 Yard depthwise-separable residual conv + Fused Row/Column Axial Self-Attention."""
 
     def __init__(self, d_model: int, n_heads: int = 4) -> None:
         super().__init__()
         self.d_model = d_model
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
         self.stem = nn.Conv2d(28, d_model, kernel_size=1)
         self.dw_conv = nn.Conv2d(d_model, d_model, kernel_size=3, padding=1, groups=d_model)
         self.pw_conv = nn.Conv2d(d_model, d_model, kernel_size=1)
         self.row_pos = nn.Parameter(torch.randn(1, 1, 12, d_model) * 0.02)
         self.col_pos = nn.Parameter(torch.randn(1, 6, 1, d_model) * 0.02)
 
-        self.row_attn = nn.MultiheadAttention(d_model, n_heads, batch_first=True)
-        self.col_attn = nn.MultiheadAttention(d_model, n_heads, batch_first=True)
         self.norm_row = nn.LayerNorm(d_model)
+        self.row_qkv = nn.Linear(d_model, 3 * d_model)
+        self.row_out = nn.Linear(d_model, d_model)
+
         self.norm_col = nn.LayerNorm(d_model)
+        self.col_qkv = nn.Linear(d_model, 3 * d_model)
+        self.col_out = nn.Linear(d_model, d_model)
         self.norm_out = nn.LayerNorm(d_model)
 
     def forward(self, yard: torch.Tensor) -> torch.Tensor:
         # yard: [B, W=12, H=6, C=28] -> conv layout [B, C=28, H=6, W=12]
         bsz = yard.shape[0]
+        scale = 1.0 / math.sqrt(self.head_dim)
         feat = yard.permute(0, 3, 2, 1).contiguous()  # [B, 28, 6, 12]
         x = self.stem(feat)
         x = x + self.pw_conv(F.gelu(self.dw_conv(x)))
@@ -216,17 +221,20 @@ class YardAxialEncoder(nn.Module):
         # Grid tokens [B, H=6, W=12, D] so flatten(1, 2) maps (y, x) -> y * 12 + x
         grid = x.permute(0, 2, 3, 1) + self.row_pos + self.col_pos
 
-        # Row attention across W=12 for each of the 6 rows
-        rows = grid.reshape(bsz * 6, 12, self.d_model)
-        r_norm = self.norm_row(rows)
-        r_out, _ = self.row_attn(r_norm, r_norm, r_norm, need_weights=False)
-        grid = (rows + r_out).reshape(bsz, 6, 12, self.d_model)
+        # Fused Row attention across W=12 for each of the 6 rows
+        rqkv = self.row_qkv(self.norm_row(grid)).reshape(bsz * 6, 12, 3, self.n_heads, self.head_dim).permute(2, 0, 3, 1, 4)
+        rq, rk, rv = rqkv[0], rqkv[1], rqkv[2]
+        r_attn = torch.softmax(torch.matmul(rq, rk.transpose(-2, -1)) * scale, dim=-1)
+        r_ctx = torch.matmul(r_attn, rv).transpose(1, 2).reshape(bsz, 6, 12, self.d_model)
+        grid = grid + self.row_out(r_ctx)
 
-        # Column attention across H=6 for each of the 12 columns
-        cols = grid.permute(0, 2, 1, 3).reshape(bsz * 12, 6, self.d_model)
-        c_norm = self.norm_col(cols)
-        c_out, _ = self.col_attn(c_norm, c_norm, c_norm, need_weights=False)
-        grid = (cols + c_out).reshape(bsz, 12, 6, self.d_model).permute(0, 2, 1, 3)
+        # Fused Column attention across H=6 for each of the 12 columns
+        grid_t = grid.transpose(1, 2)  # [B, 12, 6, D]
+        cqkv = self.col_qkv(self.norm_col(grid_t)).reshape(bsz * 12, 6, 3, self.n_heads, self.head_dim).permute(2, 0, 3, 1, 4)
+        cq, ck, cv = cqkv[0], cqkv[1], cqkv[2]
+        c_attn = torch.softmax(torch.matmul(cq, ck.transpose(-2, -1)) * scale, dim=-1)
+        c_ctx = torch.matmul(c_attn, cv).transpose(1, 2).reshape(bsz, 12, 6, self.d_model)
+        grid = (grid_t + self.col_out(c_ctx)).transpose(1, 2)
 
         return self.norm_out(grid.reshape(bsz, YARD_TARGETS, self.d_model))
 
@@ -371,12 +379,12 @@ class PointerActionHead(nn.Module):
 
     @staticmethod
     def _apply_strict_mask(raw_logits: torch.Tensor, mask: torch.Tensor, fallback_idx: int = 0) -> torch.Tensor:
-        valid = mask > 0.5
-        any_valid = valid.any(dim=-1, keepdim=True)
-        fallback = torch.zeros_like(valid)
-        fallback[:, fallback_idx] = True
-        safe_valid = torch.where(any_valid, valid, fallback)
-        return torch.where(safe_valid, raw_logits, torch.full_like(raw_logits, MASK_NEG_INF))
+        valid_f = (mask > 0.5).to(raw_logits.dtype)
+        any_valid = valid_f.sum(dim=-1, keepdim=True) > 0.5
+        fb_indices = torch.full((raw_logits.shape[0],), fallback_idx, dtype=torch.long, device=raw_logits.device)
+        fallback_f = F.one_hot(fb_indices, num_classes=raw_logits.shape[-1]).to(raw_logits.dtype)
+        safe_valid_f = torch.where(any_valid, valid_f, fallback_f)
+        return torch.where(safe_valid_f > 0.5, raw_logits, torch.full_like(raw_logits, MASK_NEG_INF))
 
     def build_target_bank(
         self, s_t: torch.Tensor, yard_tokens: torch.Tensor, lane_tokens: torch.Tensor
@@ -593,7 +601,9 @@ class CatMenuBackbone(nn.Module):
             nn.Linear(d, d),
         )
 
-        self.state_cross_attn = nn.MultiheadAttention(d, self.cfg.n_heads, batch_first=True)
+        self.cross_q = nn.Linear(d, d)
+        self.cross_kv = nn.Linear(d, 2 * d)
+        self.cross_out = nn.Linear(d, d)
         self.fusion_norm = nn.LayerNorm(d)
         self.recurrent_core = Mamba2RecurrentBlock(d, self.cfg.d_inner, self.cfg.ssm_state_dim)
         self.pointer_head = PointerActionHead(d)
@@ -624,10 +634,16 @@ class CatMenuBackbone(nn.Module):
         pile_emb = self.pile_encoder(piles)
         glob_emb = self.glob_proj(glob)
 
-        query = self.fusion_norm(glob_emb + pile_emb).unsqueeze(1)  # [B, 1, D]
+        q_base = self.fusion_norm(glob_emb + pile_emb)  # [B, D]
         kv_bank = torch.cat([ent_tokens, yard_tokens, lane_tokens], dim=1)  # [B, 172, D]
-        attn_ctx, _ = self.state_cross_attn(query, kv_bank, kv_bank, need_weights=False)
-        z_t = query.squeeze(1) + attn_ctx.squeeze(1)
+        h_cnt = self.cfg.n_heads
+        h_dim = self.cfg.d_model // h_cnt
+        q_mh = self.cross_q(q_base).reshape(bsz, h_cnt, 1, h_dim)
+        kv_mh = self.cross_kv(kv_bank).reshape(bsz, 172, 2, h_cnt, h_dim).permute(2, 0, 3, 1, 4)
+        k_mh, v_mh = kv_mh[0], kv_mh[1]
+        c_attn = torch.softmax(torch.matmul(q_mh, k_mh.transpose(-2, -1)) / math.sqrt(h_dim), dim=-1)
+        attn_ctx = self.cross_out(torch.matmul(c_attn, v_mh).reshape(bsz, self.cfg.d_model))
+        z_t = q_base + attn_ctx
 
         s_t, h_next = self.recurrent_core.forward_step(z_t, h_prev)
         return s_t, h_next, ent_tokens, yard_tokens, lane_tokens

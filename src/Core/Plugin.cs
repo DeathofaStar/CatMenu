@@ -61,7 +61,9 @@ namespace CatMenu.Core
             hostGo.hideFlags = HideFlags.HideAndDontSave;
             hostGo.AddComponent<CatMenuHostBehaviour>();
 
-            UiInstaller?.Invoke(hostGo);
+            UiInstaller ??= CatMenu.UI.CatMenuController.Install;
+            UiInstaller.Invoke(hostGo);
+            CatMenu.AI.OnnxPolicyRunner.Initialize();
             CatMenu.AI.SimAccelerator.Initialize();
 
             PatchRegistry.ApplyAll(new Harmony(PluginGuid));

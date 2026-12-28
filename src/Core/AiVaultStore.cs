@@ -32,7 +32,7 @@ namespace CatMenu.Core
     /// <summary>
     /// Dedicated persistence store for SaveRealm.AiIsolated under BepInEx/config/CatMenu_AI_Vault/
     /// (or $CATMENU_AI_VAULT_DIR, automatically scoped to workers/worker_&lt;id&gt;/ for fleet workers).
-    /// NEVER reads or writes human RunSave or human CatMenu_modded_chronicle.jsonl.
+    /// NEVER reads or writes human RunSave or human modded chronicle ledgers.
     /// </summary>
     public static class AiVaultStore
     {

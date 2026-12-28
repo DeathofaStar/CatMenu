@@ -1,0 +1,11 @@
+[project]
+name = "catmenu-trainer"
+version = "1.0.0"
+description = "CatMenu v1.0 Gumbel Stochastic MuZero, Basalt Meta-RL, OpenCode MCP Copilot & ONNX Export Suite"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"
