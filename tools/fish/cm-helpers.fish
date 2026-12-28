@@ -83,6 +83,9 @@ function _cm_pytest
     __cm_prepare_env
     if test -x "$CATMENU_DIR/.venv/bin/pytest"
         echo "$CATMENU_DIR/.venv/bin/pytest"
+    else if test -x "$CATMENU_DIR/.venv/bin/python"; or test -x "$CATMENU_DIR/.venv/bin/python3"
+        # Do not fall back to system /usr/bin/pytest when repo .venv exists; let caller run "$py -m pytest"
+        return 1
     else
         command -v pytest
     end
@@ -175,6 +178,7 @@ function cm-verify --description "Consolidated verification pass: dotnet build, 
     end
     set rc $status
     if test $rc -ne 0
+        echo "[cm-verify] Tip: ensure .venv has ML/test deps: $py -m pip install torch numpy onnx onnxruntime pydantic httpx duckdb pytest pytest-asyncio" >&2
         popd
         return $rc
     end
