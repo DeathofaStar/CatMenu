@@ -159,7 +159,6 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays
         public int Length => _items.Length;
         public int Count => _items.Length;
         public T this[int index] { get => _items[index]; set => _items[index] = value; }
-        public T get_Item(int index) => _items[index];
         public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)_items).GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => _items.GetEnumerator();
         public static implicit operator T[](Il2CppArrayBase<T> arr) => arr?._items;
@@ -253,7 +252,6 @@ namespace Il2CppSystem.Collections.Generic
     {
         public int Count => _backing.Count;
         public T this[int index] { get => _backing[index]; set => _backing[index] = value; }
-        public T get_Item(int index) => _backing[index];
     }
 
     public class List<T> : IList<T>

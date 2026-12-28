@@ -62,6 +62,7 @@ namespace CatMenu.Core
             hostGo.AddComponent<CatMenuHostBehaviour>();
 
             UiInstaller?.Invoke(hostGo);
+            CatMenu.AI.SimAccelerator.Initialize();
 
             PatchRegistry.ApplyAll(new Harmony(PluginGuid));
             LogInfo($"{PluginName} v{PluginVersion} loaded ({SaveRealmManager.RealmBadgeText}). Press F1 to toggle Pastel Noir uGUI.");
