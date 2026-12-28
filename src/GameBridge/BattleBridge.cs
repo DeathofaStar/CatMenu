@@ -257,11 +257,8 @@ namespace CatMenu.GameBridge
                     catch { try { cost = card.Cost; } catch { } }
                     TargetingMode mode = TargetingMode.None;
                     try { if (card.Effect != null) mode = card.Effect.Targeting; } catch { }
-                    bool isCurse = false;
-                    try { isCurse = card.Type == CardType.Curse; } catch { }
-                    if (!isCurse)
-                        isCurse = RunContext.Safe(() => card.Type.ToString()).IndexOf("Curse", StringComparison.OrdinalIgnoreCase) >= 0
-                                  || cid.IndexOf("curse", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool isCurse = RunContext.Safe(() => card.Type.ToString()).IndexOf("Curse", StringComparison.OrdinalIgnoreCase) >= 0
+                                   || cid.IndexOf("curse", StringComparison.OrdinalIgnoreCase) >= 0;
 
                     float normX = n > 1 ? (float)i / (n - 1) : 0.5f;
                     float ttl = Math.Max(0.2f, (1f - normX) * 10f);

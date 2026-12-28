@@ -116,7 +116,7 @@ namespace TugOfWar.Cards
         Legendary = 4
     }
 
-    public enum CardType { Spell = 0, Building = 1, Curse = 2 }
+    public enum CardType { Spell = 0, Building = 1 }
 
     public struct CardPlayContext
     {

@@ -256,7 +256,6 @@ namespace Il2CppSystem.Collections.Generic
 
     public class IReadOnlyList<T> : IEnumerable<T>
     {
-        public int Count => _backing.Count;
         public T this[int index] => _backing[index];
     }
 
