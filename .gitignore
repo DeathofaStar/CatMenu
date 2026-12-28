@@ -1,4 +1,51 @@
+# Build outputs
 bin/
 obj/
 *.user
+*.suo
 .vs/
+.idea/
+
+# Untracked local execution spec
+SPEC.md
+
+# AI weights, ONNX exports, checkpoints & training artifacts
+*.onnx
+*.onnx.data
+*.pt
+*.pth
+*.safetensors
+checkpoints/
+artifacts/
+
+# Runtime IL2CPP dumps & isolated AI Vault
+*_dump/
+CatMenu_dump/
+ProcessionDevMenu_dump/
+CatMenu_AI_Vault/
+
+# Telemetry, databases & logs
+*.duckdb
+*.duckdb.wal
+*.jsonl
+*.log
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Search, tags & code-index caches
+.qmd/
+.codegraph/
+.tags
+tags
+
+# Local transient editor / OpenCode runtime backups
+*.bak
+*.swp

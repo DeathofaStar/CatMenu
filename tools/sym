@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# CatMenu symbol lookup helper backed by Universal Ctags.
+# Usage: sym <symbol_pattern> [path...]
+# Allocates only self-created mktemp tag files (never fixed /tmp paths or wildcards)
+# or uses gitignored .tags when present and fresh.
+
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "Usage: sym <symbol_pattern> [path...]" >&2
+  exit 2
+fi
+
+PATTERN="$1"
+shift || true
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+CTAGS_BIN="$(command -v universal-ctags || command -v ctags || true)"
+
+if [[ -z "$CTAGS_BIN" ]]; then
+  echo "Error: universal-ctags / ctags not found on PATH." >&2
+  exit 1
+fi
+
+TMP_TAGS="$(mktemp)"
+cleanup() {
+  if [[ -n "${TMP_TAGS:-}" && -e "$TMP_TAGS" && ! -L "$TMP_TAGS" ]]; then
+    rm -f -- "$TMP_TAGS"
+  fi
+}
+trap cleanup EXIT
+
+if [[ $# -gt 0 ]]; then
+  TARGETS=("$@")
+else
+  TARGETS=()
+  for candidate in "$REPO_ROOT/src" "$REPO_ROOT/trainer" "$REPO_ROOT/tools" "$REPO_ROOT/tests"; do
+    if [[ -d "$candidate" ]]; then
+      TARGETS+=("$candidate")
+    fi
+  done
+  if [[ ${#TARGETS[@]} -eq 0 ]]; then
+    TARGETS=("$REPO_ROOT")
+  fi
+fi
+
+"$CTAGS_BIN" \
+  --languages=C#,Python \
+  --exclude=.git \
+  --exclude=.jj \
+  --exclude=.venv \
+  --exclude=bin \
+  --exclude=obj \
+  --exclude='*_dump' \
+  --exclude=CatMenu_AI_Vault \
+  --fields=+nK \
+  -R -f "$TMP_TAGS" "${TARGETS[@]}" 2>/dev/null
+
+awk -F'\t' -v pat="$PATTERN" '
+  !/^!_TAG_/ && tolower($1) ~ tolower(pat) {
+    line = ""
+    kind = ""
+    for (i = 3; i <= NF; i++) {
+      if ($i ~ /^line:[0-9]+$/) {
+        sub(/^line:/, "", $i)
+        line = $i
+      } else if ($i !~ /;"$/ && length($i) > 0 && kind == "") {
+        kind = $i
+      }
+    }
+    if (line != "") {
+      printf "%s:%s\t[%s]\t%s\n", $2, line, kind, $1
+    } else {
+      printf "%s\t%s\n", $2, $1
+    }
+  }
+' "$TMP_TAGS" | head -n 60
