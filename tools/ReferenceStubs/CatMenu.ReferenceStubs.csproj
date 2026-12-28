@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>CatMenu.ReferenceStubs</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS0067;CS0169;CS0649;CS8618;CS8625;CS8603;CS8600;CS8601;CS8604</NoWarn>
+  </PropertyGroup>
+
+</Project>

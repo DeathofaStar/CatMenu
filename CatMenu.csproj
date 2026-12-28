@@ -3,13 +3,17 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>CatMenu</AssemblyName>
+    <RootNamespace>CatMenu</RootNamespace>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Dumper/**;dumper/**;dumper_out/**;bin/**;obj/**</DefaultItemExcludes>
-    <GameDir>/home/kuro/.local/share/Steam/steamapps/common/Procession Engine</GameDir>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tools/**;trainer/**;tests/**;docs/**;.agents/**;Dumper/**;dumper/**;dumper_out/**;bin/**;obj/**</DefaultItemExcludes>
+    <GameDir Condition="'$(GameDir)' == '' and '$(PROCESSION_GAME_DIR)' != ''">$(PROCESSION_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">/home/kuro/.local/share/Steam/steamapps/common/Procession Engine</GameDir>
+    <UseRealGameLibs Condition="Exists('$(GameDir)/BepInEx/interop/TugOfWar.Runtime.dll') and Exists('$(GameDir)/BepInEx/core/BepInEx.Unity.IL2CPP.dll')">true</UseRealGameLibs>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(UseRealGameLibs)' == 'true'">
     <Reference Include="$(GameDir)/BepInEx/core/*.dll">
       <Private>false</Private>
     </Reference>
@@ -18,12 +22,14 @@
     </Reference>
   </ItemGroup>
 
-  <!-- Fail with a readable message instead of dozens of CS0246 errors -->
-  <Target Name="CheckBepInEx" BeforeTargets="ResolveAssemblyReferences;CoreCompile">
-    <Error Condition="!Exists('$(GameDir)/BepInEx/core/BepInEx.Unity.IL2CPP.dll')"
-           Text="BepInEx IL2CPP is not installed at: $(GameDir)/BepInEx/core  (expected BepInEx.Unity.IL2CPP.dll). Install BepInEx 6 IL2CPP into the game folder first." />
-    <Error Condition="!Exists('$(GameDir)/BepInEx/interop/TugOfWar.Runtime.dll')"
-           Text="Game interop DLL (TugOfWar.Runtime.dll) not found at: $(GameDir)/BepInEx/interop. Launch the game once with BepInEx installed (see launch option) and wait for the first-run setup to finish." />
-  </Target>
+  <ItemGroup Condition="'$(UseRealGameLibs)' != 'true'">
+    <ProjectReference Include="tools/ReferenceStubs/CatMenu.ReferenceStubs.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.20.1" />
+  </ItemGroup>
 
 </Project>
