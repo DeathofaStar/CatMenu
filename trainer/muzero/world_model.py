@@ -6,7 +6,7 @@ from stochastic environment transitions (belt draws, Trial 12 cost rolls, enemy 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 import torch.nn as nn
@@ -18,7 +18,7 @@ from trainer.models.backbone import BackboneConfig, BackboneOutput, CatMenuBackb
 
 @dataclass
 class WorldModelConfig:
-    backbone: BackboneConfig = BackboneConfig()
+    backbone: BackboneConfig = field(default_factory=BackboneConfig)
     num_chance_codes: int = 32
     chance_dim: int = 64
     vq_commitment_beta: float = 0.25

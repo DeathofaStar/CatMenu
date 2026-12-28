@@ -47,5 +47,6 @@ venv/
 tags
 
 # Local transient editor / OpenCode runtime backups
+opencode.jsonc
 *.bak
 *.swp
