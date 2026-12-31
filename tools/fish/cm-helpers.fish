@@ -320,7 +320,7 @@ function cm-opencode --description "Sync active basalt-start model + catmenu-liv
     popd
 end
 
-function cm-train --description "Launch Gumbel Stochastic MuZero + Proton fleet + Basalt Meta-RL inside CatMenu_AI_Vault/workers/"
+function cm-train --description "Launch Gumbel Stochastic MuZero trainer (pass --live to play & train visually in Steam Procession Engine)"
     __cm_prepare_env
     set -l py (__cm_python)
     pushd "$CATMENU_DIR"

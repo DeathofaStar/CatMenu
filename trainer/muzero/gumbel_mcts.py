@@ -131,7 +131,7 @@ def _compute_steering_bias(
         kw_l = kw.lower()
         if kw_l in low_lbl:
             bias += 0.9
-        if kw_l in ("haste", "column") and 0 <= tgt < YARD_TARGETS and (tgt % 12) == 4:
+        if kw_l in ("haste", "column") and verb == 2 and 0 <= tgt < YARD_TARGETS and (tgt % 12) == 4:
             bias += 1.1
         if kw_l in ("rubble", "clear") and verb == 4:
             bias += 1.2
@@ -140,7 +140,7 @@ def _compute_steering_bias(
         if kw_l in ("save", "wait", "conserve") and verb == 0:
             bias += 1.0
 
-    if "haste" in text_low and 0 <= tgt < YARD_TARGETS and (tgt % 12) == 4:
+    if "haste" in text_low and verb == 2 and 0 <= tgt < YARD_TARGETS and (tgt % 12) == 4:
         bias += 0.8
     if "rubble" in text_low and verb == 4:
         bias += 0.9
@@ -207,7 +207,15 @@ def enumerate_legal_actions(
 
                 if not legal_tgts:
                     continue
-                ranked_tgts = sorted(legal_tgts, key=lambda ti: float(t_logp[ti]), reverse=True)[:6]
+                if steering is not None:
+                    ranked_tgts = sorted(
+                        legal_tgts,
+                        key=lambda ti: float(t_logp[ti])
+                        + _compute_steering_bias(v, s, ti, describe_composite_action(v, s, ti), obs, steering),
+                        reverse=True,
+                    )[:6]
+                else:
+                    ranked_tgts = sorted(legal_tgts, key=lambda ti: float(t_logp[ti]), reverse=True)[:6]
                 for t in ranked_tgts:
                     lbl = describe_composite_action(v, s, t)
                     joint_lp = float(v_logp[v] + s_logp[s] + t_logp[t])

@@ -162,3 +162,82 @@ def test_retrace_upgo_vq_chance_ssl_and_reanalyse(tmp_path: Path) -> None:
         assert np.isfinite(metrics["total_loss"])
     finally:
         learner.close()
+
+
+def test_live_shm_overdrive_loop_end_to_end(tmp_path: Path) -> None:
+    import threading
+    from trainer.env.shm_bridge import ShmOpcode, ShmRingBridge
+
+    shm_dir = tmp_path / "shm"
+    shm_dir.mkdir(parents=True, exist_ok=True)
+    vault_dir = tmp_path / "vault"
+    onnx_out = tmp_path / "CatMenu_Brain.onnx"
+
+    # Producer simulates the live visible Steam Procession Engine publishing 6 ticks + terminal EndOfRun
+    producer_errors: list[Exception] = []
+    received_packets = []
+
+    def _mock_live_game() -> None:
+        env = SyntheticProcessionEnv(seed=77, trial_level=10, max_ticks=6)
+        obs = env.reset(seed=77, trial_level=10)
+        game_bridge = ShmRingBridge(worker_id="live_test", shm_dir=shm_dir)
+        game_bridge.open(create=True)
+        try:
+            for step_i in range(6):
+                obs.done = (step_i == 5)
+                obs.reward = 1.0 if obs.done else 0.15
+                sent_obs_seq = game_bridge.write_observation(obs, save_realm_assert=1)
+                pkt = game_bridge.read_action_response(wait_new=True, timeout_sec=10.0)
+                assert pkt is not None, f"Timed out waiting for planner response at step {step_i}"
+                assert game_bridge._last_act_seq == sent_obs_seq
+                assert pkt.opcode == ShmOpcode.STEP
+                assert obs.verb_mask[pkt.verb] > 0
+                received_packets.append(pkt)
+                if not obs.done:
+                    obs, _, _, _ = env.step(pkt.verb, pkt.src, pkt.tgt)
+        except Exception as exc:
+            producer_errors.append(exc)
+        finally:
+            game_bridge.close()
+
+    learner = MuZeroLearner(
+        vault_dir=vault_dir,
+        cfg=LearnerConfig(d_model=64, batch_size=4, unroll_steps=2, combat_sims=4, campaign_sims=4),
+        device="cpu",
+    )
+    t = threading.Thread(target=_mock_live_game, daemon=True)
+    try:
+        t.start()
+        stats = learner.run_live_shm_loop(
+            worker_id="live_test",
+            shm_dir=shm_dir,
+            train_every=3,
+            segment_len=4,
+            max_steps=6,
+            poll_timeout_sec=0.05,
+            export_onnx_paths=[onnx_out],
+            quiet=True,
+        )
+        t.join(timeout=10.0)
+        assert not producer_errors, f"Mock game producer failed: {producer_errors}"
+        assert len(received_packets) == 6
+        assert stats["live_steps"] == 6
+        assert stats["episodes_completed"] == 1
+        assert stats["train_updates"] >= 3
+        assert onnx_out.is_file()
+        assert (vault_dir / "checkpoints" / "muzero_latest.pt").is_file()
+        assert (vault_dir / "ai_chronicle.jsonl").is_file()
+
+        # Verify checkpoint reload restores step_count cleanly
+        learner2 = MuZeroLearner(
+            vault_dir=vault_dir,
+            cfg=LearnerConfig(d_model=64, batch_size=4, unroll_steps=2, combat_sims=4, campaign_sims=4),
+            device="cpu",
+        )
+        try:
+            assert learner2.load_checkpoint("latest") is True
+            assert learner2.step_count == learner.step_count
+        finally:
+            learner2.close()
+    finally:
+        learner.close()

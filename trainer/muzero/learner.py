@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import copy
 from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import time
 from typing import Any
@@ -19,6 +21,7 @@ import torch.nn.functional as F
 from trainer.env.shm_bridge import (
     CognitiveTelemetryChannel,
     ObservationBatch,
+    ShmRingBridge,
     UNTARGETED_INDEX,
     YARD_TARGETS,
 )
@@ -33,6 +36,7 @@ from trainer.models.backbone import BackboneConfig, obs_batch_to_tensors
 from trainer.muzero.gumbel_mcts import (
     GumbelMuZeroPlanner,
     GumbelSearchConfig,
+    SteeringDirective,
     describe_composite_action,
 )
 from trainer.muzero.replay_buffer import (
@@ -612,21 +616,375 @@ class MuZeroLearner:
         with self.chronicle_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")
 
+    def load_checkpoint(self, tag: str = "latest") -> bool:
+        ckpt_path = self.vault_dir / "checkpoints" / f"muzero_{tag}.pt"
+        if not ckpt_path.is_file():
+            return False
+        try:
+            payload = torch.load(ckpt_path, map_location=self.device, weights_only=True)
+            if int(payload.get("d_model", -1)) != int(self.cfg.d_model):
+                return False
+            self.model.load_state_dict(payload["state_dict"])
+            self.step_count = int(payload.get("step_count", 0))
+            return True
+        except Exception:
+            return False
+
+    def export_onnx_safe(self, output_paths: list[Path]) -> Path | None:
+        """Exports a CPU clone of the backbone to ONNX without moving a CUDA training model off GPU."""
+        if not output_paths:
+            return None
+        from trainer.export.export_onnx import export_catmenu_brain_onnx
+
+        primary = output_paths[0]
+        backbone_clone = copy.deepcopy(self.model.backbone).to("cpu").eval()
+        export_catmenu_brain_onnx(backbone_clone, output_path=primary, benchmark_runs=10)
+        for extra in output_paths[1:]:
+            try:
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = tempfile.mkstemp(dir=str(extra.parent), prefix=".catmenu_brain_", suffix=".onnx")
+                os.close(fd)
+                try:
+                    shutil.copy2(primary, tmp_name)
+                    if not os.path.islink(tmp_name):
+                        os.replace(tmp_name, extra)
+                finally:
+                    if os.path.exists(tmp_name) and not os.path.islink(tmp_name):
+                        os.unlink(tmp_name)
+            except Exception:
+                pass
+        return primary
+
+    def run_live_shm_loop(
+        self,
+        worker_id: str | int = "0",
+        shm_dir: str | Path | None = None,
+        train_every: int = 8,
+        segment_len: int = 24,
+        max_steps: int = 0,
+        poll_timeout_sec: float = 0.5,
+        export_onnx_paths: list[Path] | None = None,
+        quiet: bool = False,
+    ) -> dict[str, Any]:
+        """Connects to the live visible Steam Procession Engine window via /dev/shm Overdrive.
+
+        Receives real game observations + legal action masks, runs Gumbel Stochastic MuZero search,
+        immediately writes the chosen action + Q-value rationale back to SHM so the game plays visually,
+        and continuously trains on live transitions strictly inside SaveRealm.AiIsolated.
+        """
+        bridge = ShmRingBridge(worker_id=worker_id, shm_dir=shm_dir)
+        ctrl_channel = CognitiveTelemetryChannel(instance_id=worker_id, shm_dir=shm_dir)
+        shm_path = bridge.open(create=True, consume_pending=True)
+
+        if not quiet:
+            print(
+                f"[cm-train --live] Attached to {shm_path} (device={self.device}, step={self.step_count}, SaveRealm.AiIsolated)",
+                flush=True,
+            )
+            print(
+                "[cm-train --live] In Procession Engine: press F1 -> AI Pilot -> Start New Isolated AI Run -> Overdrive (MuZero + Basalt).",
+                flush=True,
+            )
+            print(
+                "[cm-train --live] Tip: toggle 'Auto-Restart Isolated AI Runs' in AI Pilot tab to watch continuous runs learn nonstop. Ctrl+C to save & stop.",
+                flush=True,
+            )
+
+        h_state = self.model.backbone.init_hidden(1, self.device)
+        current_steps: list[TransitionStep] = []
+        active_seed = 0
+        active_trial = 10
+        last_hp_ratio = 1.0
+        live_steps_processed = 0
+        episodes_completed = 0
+        train_updates = 0
+        last_metrics: dict[str, float] = {}
+        ep_t0 = time.monotonic()
+        run_id = f"live_{uuid.uuid4().hex[:8]}"
+        prev_v_fight = 0.5
+        worst_blunder_step = -1
+        worst_blunder_delta = 0.0
+        waiting_notice_at = time.monotonic()
+
+        def _commit_steps(
+            steps_to_commit: list[TransitionStep],
+            is_terminal: bool,
+            final_hp_ratio: float,
+            seed_val: int,
+            trial_val: int,
+            confirmed_win: bool = False,
+        ) -> None:
+            nonlocal episodes_completed, train_updates, last_metrics
+            nonlocal ep_t0, run_id, worst_blunder_step, worst_blunder_delta, h_state
+            if not steps_to_commit:
+                return
+            elapsed = max(0.01, time.monotonic() - ep_t0)
+            victory = bool(is_terminal and confirmed_win and final_hp_ratio > 0.01)
+            ep = TrajectoryEpisode(
+                run_id=run_id if is_terminal else f"{run_id}_seg{live_steps_processed}",
+                seed=seed_val,
+                trial_level=trial_val,
+                victory=victory,
+                keep_hp_final=round(max(0.0, final_hp_ratio) * 100.0, 1),
+                clear_time_sec=round(elapsed, 3),
+                steps=list(steps_to_commit),
+            )
+            self.replay.add_episode(ep)
+            if is_terminal:
+                episodes_completed += 1
+                self._record_vault_episode(ep, worst_blunder_step, worst_blunder_delta)
+                for _ in range(3):
+                    last_metrics = self.train_step()
+                    train_updates += 1
+                ckpt = self.save_checkpoint("latest")
+                exported = self.export_onnx_safe(export_onnx_paths or [])
+                if not quiet:
+                    exp_note = f" onnx={exported.name}" if exported else ""
+                    print(
+                        f"[cm-train --live] Episode #{episodes_completed} finished ({'WIN' if victory else 'END'}) "
+                        f"steps={len(ep.steps)} keepHP={ep.keep_hp_final:.1f}% loss={last_metrics.get('total_loss', 0.0):.4f} "
+                        f"ckpt={ckpt.name}{exp_note}",
+                        flush=True,
+                    )
+                h_state = self.model.backbone.init_hidden(1, self.device)
+                ep_t0 = time.monotonic()
+                run_id = f"live_{uuid.uuid4().hex[:8]}"
+                worst_blunder_step = -1
+                worst_blunder_delta = 0.0
+
+        try:
+            while max_steps <= 0 or live_steps_processed < max_steps:
+                obs = bridge.read_observation(wait_new=True, timeout_sec=poll_timeout_sec)
+                if obs is None:
+                    now = time.monotonic()
+                    if not quiet and live_steps_processed == 0 and (now - waiting_notice_at) >= 10.0:
+                        waiting_notice_at = now
+                        print(f"[cm-train --live] Still waiting for live frames on {shm_path}...", flush=True)
+                    continue
+
+                t_step = time.perf_counter()
+                hp_ratio = float(obs.glob[15]) if len(obs.glob) > 15 else 1.0
+
+                # Detect mid-run seed switch BEFORE attaching rewards so old run's reward/HP are never polluted by new run
+                switched_steps: list[TransitionStep] = []
+                switched_hp = last_hp_ratio
+                switched_seed = active_seed
+                switched_trial = active_trial
+                seed_switched = bool(current_steps and obs.seed != active_seed and active_seed != 0 and not obs.done)
+                if seed_switched:
+                    switched_steps = list(current_steps)
+                    current_steps = []
+                    h_state = self.model.backbone.init_hidden(1, self.device)
+                elif current_steps:
+                    current_steps[-1].reward = float(obs.reward)
+                    current_steps[-1].done = bool(obs.done)
+
+                if obs.done:
+                    # Respond immediately with matching obs_seq so C# never stalls, then finalize episode & update
+                    res = self.planner.search(obs, h_prev=h_state, env_for_fork=None, seed=obs.seed + live_steps_processed)
+                    bridge.write_action_response(self.planner.to_action_packet(res), for_obs_seq=obs.obs_seq)
+                    live_steps_processed += 1
+                    done_steps = list(current_steps)
+                    current_steps = []
+                    _commit_steps(
+                        done_steps,
+                        is_terminal=True,
+                        final_hp_ratio=hp_ratio,
+                        seed_val=active_seed,
+                        trial_val=active_trial,
+                        confirmed_win=(obs.reward >= 0.0 and hp_ratio > 0.01),
+                    )
+                    last_hp_ratio = hp_ratio
+                    continue
+
+                active_seed = int(obs.seed)
+                active_trial = int(obs.trial_level)
+                last_hp_ratio = hp_ratio
+
+                # Read optional live steering directive from in-game Coach Chat / OpenCode
+                steering: SteeringDirective | None = None
+                ctrl = ctrl_channel.read_control()
+                if ctrl and (ctrl.get("directiveText") or ctrl.get("boostVerbs") or ctrl.get("boostKeywords") or ctrl.get("forbidKeywords")):
+                    exp_at = float(ctrl.get("expiresAtUnixSec", 0.0) or 0.0)
+                    if exp_at <= 0.0 or time.time() <= exp_at:
+                        steering = SteeringDirective(
+                            directive_text=str(ctrl.get("directiveText", "")),
+                            boost_verbs=[int(v) for v in ctrl.get("boostVerbs", [])],
+                            boost_keywords=[str(k) for k in ctrl.get("boostKeywords", [])],
+                            forbid_keywords=[str(k) for k in ctrl.get("forbidKeywords", [])],
+                        )
+
+                res = self.planner.search(
+                    obs,
+                    h_prev=h_state,
+                    steering=steering,
+                    env_for_fork=None,
+                    seed=obs.seed + obs.obs_seq + live_steps_processed,
+                )
+                h_state = res.next_hidden
+
+                # Write action packet to /dev/shm IMMEDIATELY with exact obs_seq correlation before any training
+                pkt = self.planner.to_action_packet(res)
+                bridge.write_action_response(pkt, for_obs_seq=obs.obs_seq)
+                plan_ms = (time.perf_counter() - t_step) * 1000.0
+                live_steps_processed += 1
+
+                # Commit aborted/switched prior run AFTER replying to the new run's observation
+                if switched_steps:
+                    _commit_steps(
+                        switched_steps,
+                        is_terminal=False,
+                        final_hp_ratio=switched_hp,
+                        seed_val=switched_seed,
+                        trial_val=switched_trial,
+                        confirmed_win=False,
+                    )
+
+                chosen_idx = res.candidates.index(res.chosen)
+                beh_lp = float(np.log(max(1e-6, float(res.improved_policy[chosen_idx]))))
+
+                delta_win = res.root_v_fight - prev_v_fight
+                if live_steps_processed > 1 and delta_win < worst_blunder_delta:
+                    worst_blunder_delta = delta_win
+                    worst_blunder_step = len(current_steps)
+                    if delta_win <= -0.10:
+                        best_alt = res.candidates[int(np.argmax(res.completed_q))].label
+                        self.telemetry.log_blunder(
+                            run_id=run_id,
+                            step_idx=len(current_steps),
+                            phase="Combat" if obs.in_fight else "Campaign",
+                            chosen_action=res.chosen.label,
+                            best_action=best_alt,
+                            delta_win=delta_win,
+                            keep_hp=round(max(0.0, hp_ratio) * 100.0, 1),
+                            rationale=res.rationale,
+                        )
+                prev_v_fight = res.root_v_fight
+
+                current_steps.append(
+                    TransitionStep(
+                        obs=obs,
+                        verb=res.chosen.verb,
+                        src=res.chosen.src,
+                        tgt=res.chosen.tgt,
+                        reward=0.0,
+                        done=False,
+                        behavior_log_prob=beh_lp,
+                        root_value=res.root_v_fight,
+                        keep_hp=round(max(0.0, hp_ratio) * 100.0, 1),
+                        clear_time_sec=round(max(0.01, time.monotonic() - ep_t0), 2),
+                        candidate_actions=[(c.verb, c.src, c.tgt) for c in res.candidates],
+                        improved_policy=res.improved_policy,
+                    )
+                )
+
+                # Commit mid-run segments so gradient learning happens live while watching long fights/runs
+                if len(current_steps) >= max(self.cfg.unroll_steps + 2, segment_len):
+                    seg = list(current_steps)
+                    current_steps = []
+                    _commit_steps(seg, is_terminal=False, final_hp_ratio=hp_ratio, seed_val=active_seed, trial_val=active_trial)
+
+                if train_every > 0 and live_steps_processed % train_every == 0 and self.replay.num_steps > 0:
+                    last_metrics = self.train_step()
+                    train_updates += 1
+                    if train_updates % 10 == 0:
+                        self.save_checkpoint("latest")
+
+                if not quiet and (live_steps_processed <= 3 or live_steps_processed % max(1, train_every) == 0):
+                    loss_str = f"{last_metrics['total_loss']:.4f}" if "total_loss" in last_metrics else "warmup"
+                    phase_tag = "Combat" if obs.in_fight else "Campaign"
+                    print(
+                        f"[live] step={live_steps_processed} ep={episodes_completed + 1} phase={phase_tag} "
+                        f"act={res.chosen.label} pWin={res.root_v_fight * 100.0:.1f}% r={obs.reward:+.2f} "
+                        f"loss={loss_str} ({plan_ms:.1f}ms)",
+                        flush=True,
+                    )
+        except KeyboardInterrupt:
+            if not quiet:
+                print("\n[cm-train --live] Stopping cleanly — saving checkpoint & exporting ONNX...", flush=True)
+        finally:
+            if len(current_steps) >= self.cfg.unroll_steps + 1:
+                _commit_steps(
+                    list(current_steps),
+                    is_terminal=False,
+                    final_hp_ratio=last_hp_ratio,
+                    seed_val=active_seed,
+                    trial_val=active_trial,
+                )
+            if train_updates > 0 or live_steps_processed > 0:
+                self.save_checkpoint("latest")
+                if export_onnx_paths:
+                    try:
+                        self.export_onnx_safe(export_onnx_paths)
+                    except Exception:
+                        pass
+            bridge.close()
+
+        return {
+            "live_steps": live_steps_processed,
+            "episodes_completed": episodes_completed,
+            "train_updates": train_updates,
+            "step_count": self.step_count,
+            "last_metrics": last_metrics,
+            "shm_path": str(shm_path),
+        }
+
     def close(self) -> None:
         self.telemetry.close()
+
+
+def _resolve_device(device_arg: str) -> str:
+    if device_arg == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return device_arg
 
 
 def _main() -> int:
     parser = argparse.ArgumentParser(description="CatMenu Gumbel Stochastic MuZero Trainer (SaveRealm.AiIsolated)")
     parser.add_argument("--vault-dir", default=os.environ.get("CATMENU_AI_VAULT_DIR", "CatMenu_AI_Vault"))
     parser.add_argument("--mode", choices=["co-resident", "time-sliced"], default="co-resident")
+    parser.add_argument("--live", "--live-shm", dest="live_shm", action="store_true", help="Attach to live visible Steam Procession Engine via /dev/shm Overdrive")
+    parser.add_argument("--worker-id", default=os.environ.get("CATMENU_WORKER_ID", "0"))
+    parser.add_argument("--shm-dir", default=None)
+    parser.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
+    parser.add_argument("--train-every", type=int, default=8)
+    parser.add_argument("--max-steps", type=int, default=0, help="Stop after N live SHM steps (0 = run until Ctrl+C)")
+    parser.add_argument("--no-resume", action="store_true")
+    parser.add_argument("--export-onnx", default="artifacts/CatMenu_Brain.onnx")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--steps", type=int, default=6)
     args = parser.parse_args()
 
-    learner = MuZeroLearner(vault_dir=args.vault_dir)
+    device = _resolve_device(args.device)
+    learner = MuZeroLearner(vault_dir=args.vault_dir, device=device)
     try:
+        if not args.no_resume:
+            resumed = learner.load_checkpoint("latest")
+            if resumed and args.live_shm:
+                print(f"[cm-train --live] Resumed checkpoint muzero_latest.pt (step={learner.step_count})", flush=True)
+
+        if args.live_shm:
+            onnx_targets = [Path(args.export_onnx)]
+            game_dir = os.environ.get("PROCESSION_GAME_DIR", "")
+            if game_dir:
+                plugin_dir = Path(game_dir) / "BepInEx" / "plugins" / "CatMenu"
+                if plugin_dir.is_dir():
+                    onnx_targets.append(plugin_dir / "CatMenu_Brain.onnx")
+            stats = learner.run_live_shm_loop(
+                worker_id=args.worker_id,
+                shm_dir=args.shm_dir,
+                train_every=max(1, args.train_every),
+                max_steps=max(0, args.max_steps),
+                export_onnx_paths=onnx_targets,
+            )
+            print(
+                f"[cm-train --live] Done: live_steps={stats['live_steps']} episodes={stats['episodes_completed']} "
+                f"updates={stats['train_updates']} total_step={stats['step_count']}",
+                flush=True,
+            )
+            return 0
+
         demo_steps = learner.warmstart_from_heuristic(num_episodes=2)
         for ep_i in range(args.episodes):
             learner.collect_self_play_episode(seed=1000 + ep_i, trial_level=10)
@@ -636,7 +994,7 @@ def _main() -> int:
             metrics = learner.train_step()
         ckpt = learner.save_checkpoint("latest")
         print(
-            f"[cm-train] mode={args.mode} workers={args.workers} demo_steps={demo_steps} "
+            f"[cm-train] mode={args.mode} device={device} workers={args.workers} demo_steps={demo_steps} "
             f"loss={metrics.get('total_loss', 0.0):.4f} ckpt={ckpt}"
         )
     finally:

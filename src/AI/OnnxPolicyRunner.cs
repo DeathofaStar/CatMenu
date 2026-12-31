@@ -23,6 +23,8 @@ namespace CatMenu.AI
         private static int _ssmStateDim = 16;
         private static string _trackedRunId = "";
         private static bool _loadAttempted;
+        private static DateTime _loadedModelWriteUtc;
+        private static float _nextHotReloadCheckAt;
 
         public static bool IsLoaded => _session != null;
         public static string LoadedModelPath { get; private set; } = "";
@@ -71,8 +73,9 @@ namespace CatMenu.AI
                     InterOpNumThreads = 1,
                     GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
                 };
+                var newSession = new InferenceSession(found, opts);
                 _session?.Dispose();
-                _session = new InferenceSession(found, opts);
+                _session = newSession;
 
                 if (_session.InputMetadata.TryGetValue("h_in", out var hMeta) && hMeta.Dimensions != null && hMeta.Dimensions.Length == 3)
                 {
@@ -81,17 +84,37 @@ namespace CatMenu.AI
                 }
                 _hiddenState = new float[_dInner * _ssmStateDim];
                 LoadedModelPath = found;
+                _loadedModelWriteUtc = File.GetLastWriteTimeUtc(found);
                 StatusSummary = $"ONNX Ready ({Path.GetFileName(found)}, h=[1,{_dInner},{_ssmStateDim}])";
                 Plugin.LogInfo("[OnnxPolicyRunner] " + StatusSummary);
                 return true;
             }
             catch (Exception ex)
             {
-                _session = null;
-                StatusSummary = $"Native onnxruntime unavailable ({ex.GetType().Name}); HeuristicPilot fallback active";
+                if (_session == null)
+                    StatusSummary = $"Native onnxruntime unavailable ({ex.GetType().Name}); HeuristicPilot fallback active";
                 Plugin.LogWarn("OnnxPolicyRunner.TryLoadDefaultModel", ex);
                 return false;
             }
+        }
+
+        private static void CheckHotReload()
+        {
+            float now = InstanceRegistry.Clock;
+            if (now < _nextHotReloadCheckAt) return;
+            _nextHotReloadCheckAt = now + 8f;
+            if (string.IsNullOrEmpty(LoadedModelPath) || !File.Exists(LoadedModelPath))
+            {
+                TryLoadDefaultModel();
+                return;
+            }
+            try
+            {
+                DateTime mtime = File.GetLastWriteTimeUtc(LoadedModelPath);
+                if (mtime > _loadedModelWriteUtc)
+                    TryLoadDefaultModel(LoadedModelPath);
+            }
+            catch { }
         }
 
         public static void ResetRecurrentState()
@@ -104,6 +127,7 @@ namespace CatMenu.AI
             RunStepOrFallback(FullGameObservation obs, FactoredLegalMasks masks)
         {
             if (!_loadAttempted) TryLoadDefaultModel();
+            else CheckHotReload();
             if (_session == null || obs == null || masks == null)
                 return FallbackToHeuristic(obs, masks);
 

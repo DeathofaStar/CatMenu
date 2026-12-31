@@ -36,6 +36,7 @@ namespace CatMenu.UI.Tabs
         private Action _trialSync;
         private Func<bool> _hudToggleSync;
         private Func<bool> _demoToggleSync;
+        private Func<bool> _autoRestartSync;
         private bool _recordingDemos;
 
         public AiPilotTab(CoachHudOverlay coachOverlay)
@@ -83,6 +84,19 @@ namespace CatMenu.UI.Tabs
                     if (CatMenuConfig.ShowCoachOverlay != null) CatMenuConfig.ShowCoachOverlay.Value = v;
                 });
 
+            _autoRestartSync = PastelWidgets.CreateToggleRow(
+                modeCard,
+                "Auto-Restart Isolated AI Runs (Continuous Visual Training)",
+                "Automatically starts the next isolated AI Vault run after Victory/Defeat so you can watch live training nonstop.",
+                () => SimAccelerator.AutoRestartAiRuns,
+                v =>
+                {
+                    SimAccelerator.AutoRestartAiRuns = v;
+                    SimAccelerator.AutoRestartRace = _launchRace;
+                    SimAccelerator.AutoRestartTrial = _launchTrial;
+                    ToastBus.Push(v ? "Enabled continuous visual AI run auto-restart (AI Vault only)." : "Disabled AI auto-restart.");
+                });
+
             _demoToggleSync = PastelWidgets.CreateToggleRow(
                 modeCard,
                 "Record Demonstration Trajectories to CatMenu_AI_Vault/demos/",
@@ -101,14 +115,23 @@ namespace CatMenu.UI.Tabs
 
             _trialSync = PastelWidgets.CreateValueControl(
                 launchCard, "Isolated AI Run Trial Level (0..13)", 0, 13, 1, true,
-                () => _launchTrial, v => _launchTrial = Math.Clamp((int)Math.Round(v), 0, 13));
+                () => _launchTrial, v =>
+                {
+                    _launchTrial = Math.Clamp((int)Math.Round(v), 0, 13);
+                    SimAccelerator.AutoRestartTrial = _launchTrial;
+                });
 
             var raceRow = PastelWidgets.CreateHorizontalRow("RacePickRow", launchCard, spacing: 6f);
             PastelWidgets.CreateLabel(raceRow, "AI Run Race:", fontSize: 12.5f, preferredWidth: 96f);
             foreach (RaceChoice rc in Enum.GetValues(typeof(RaceChoice)))
             {
                 var captured = rc;
-                PastelWidgets.CreateButton(raceRow, captured.ToString(), () => { _launchRace = captured; ToastBus.Push("Selected AI race: " + captured); }, minWidth: 118f, height: 25f);
+                PastelWidgets.CreateButton(raceRow, captured.ToString(), () =>
+                {
+                    _launchRace = captured;
+                    SimAccelerator.AutoRestartRace = captured;
+                    ToastBus.Push("Selected AI race: " + captured);
+                }, minWidth: 118f, height: 25f);
             }
 
             var launchBtns = PastelWidgets.CreateHorizontalRow("LaunchButtons", launchCard, spacing: 8f, minHeight: 30f);
@@ -117,6 +140,8 @@ namespace CatMenu.UI.Tabs
                 "Start New Isolated AI Run",
                 () =>
                 {
+                    SimAccelerator.AutoRestartRace = _launchRace;
+                    SimAccelerator.AutoRestartTrial = _launchTrial;
                     bool ok = SaveRealmManager.StartNewIsolatedAiRun(_launchRace, _launchTrial);
                     ToastBus.Push(ok
                         ? $"Started isolated {_launchRace} T{_launchTrial} run in CatMenu_AI_Vault (Human save untouched)."
@@ -158,6 +183,7 @@ namespace CatMenu.UI.Tabs
                 "Return to Human Realm",
                 () =>
                 {
+                    SimAccelerator.AutoRestartAiRuns = false;
                     SaveRealmManager.ReturnToHumanRealm();
                     ToastBus.Push("Returned to SaveRealm.Human. Your original Human save is ready & untouched.");
                     Refresh();
@@ -192,12 +218,18 @@ namespace CatMenu.UI.Tabs
             }
             if (_onnxStatusLabel != null)
             {
-                _onnxStatusLabel.text = $"Embedded ONNX Engine: {OnnxPolicyRunner.StatusSummary}" +
+                string overdriveTag = SaveRealmManager.PilotMode == AiPilotMode.Overdrive
+                    ? (SimAccelerator.OverdriveConnected
+                        ? $"Overdrive Live SHM: CONNECTED ({SimAccelerator.LastOverdriveRttMs:0.0} ms) · "
+                        : "Overdrive Live SHM: Waiting for `cm-train --live` (Heuristic fallback active) · ")
+                    : "";
+                _onnxStatusLabel.text = overdriveTag + $"Embedded ONNX Engine: {OnnxPolicyRunner.StatusSummary}" +
                                         (OnnxPolicyRunner.LastInferenceMs > 0 ? $" · Last Step: {OnnxPolicyRunner.LastInferenceMs:0.20} ms" : "");
             }
 
             _trialSync?.Invoke();
             _hudToggleSync?.Invoke();
+            _autoRestartSync?.Invoke();
             _demoToggleSync?.Invoke();
             _chatDrawer.Refresh();
             _vaultChronicle.Refresh();

@@ -80,6 +80,7 @@ namespace CatMenu.AI
 
         public string ResolvedPath { get; private set; } = "";
         public bool IsOpen => _view != null;
+        public ulong CurrentObsSeq => _localObsSeq;
 
         public static string ResolveShmFilePath(string prefix, string workerId)
         {
@@ -191,7 +192,7 @@ namespace CatMenu.AI
             _view.Write(8, _localObsSeq);
         }
 
-        public bool TryPollActionResponse(int timeoutMs, out ShmPlannerResponse response)
+        public bool TryPollActionResponse(int timeoutMs, out ShmPlannerResponse response, bool requireCurrentObsSeq = false)
         {
             response = null;
             if (_view == null) return false;
@@ -202,52 +203,60 @@ namespace CatMenu.AI
                 ulong actSeq = _view.ReadUInt64(16);
                 if (actSeq > _lastSeenActSeq)
                 {
-                    Thread.MemoryBarrier();
-                    uint realmAssert = _view.ReadUInt32(28);
-                    if (realmAssert != 1U)
-                        throw new InvalidOperationException("Corrupted save_realm_assert in /dev/shm response!");
-
-                    _lastSeenActSeq = actSeq;
-                    var cmd = (ShmOpcode)_view.ReadUInt32(32);
-                    int forkId = _view.ReadInt32(40);
-
-                    int verb = _view.ReadInt32(ResponseOffset + 0);
-                    int src = _view.ReadInt32(ResponseOffset + 4);
-                    int tgt = _view.ReadInt32(ResponseOffset + 8);
-
-                    var resp = new ShmPlannerResponse
+                    if (requireCurrentObsSeq && actSeq < _localObsSeq)
                     {
-                        Command = cmd,
-                        ForkSlotId = forkId,
-                        ChosenAction = new FactoredAction((AiVerb)Math.Clamp(verb, 0, 15), src, tgt),
-                        RootPWinFight = _view.ReadSingle(ResponseOffset + 12),
-                        RootPWinRun = _view.ReadSingle(ResponseOffset + 16),
-                        RootCvarKeepHp = _view.ReadSingle(ResponseOffset + 20),
-                        RootPredClearSec = _view.ReadSingle(ResponseOffset + 24)
-                    };
-
-                    int candOffset = ResponseOffset + 28;
-                    for (int i = 0; i < 5; i++)
-                    {
-                        int cBase = candOffset + i * 24;
-                        resp.TopCandidates[i] = new ShmCandidateMove
-                        {
-                            Verb = _view.ReadInt32(cBase + 0),
-                            Source = _view.ReadInt32(cBase + 4),
-                            Target = _view.ReadInt32(cBase + 8),
-                            Prior = _view.ReadSingle(cBase + 12),
-                            QValue = _view.ReadSingle(cBase + 16),
-                            Visits = _view.ReadSingle(cBase + 20)
-                        };
+                        // Discard stale late response belonging to an earlier timed-out or terminal frame
+                        _lastSeenActSeq = actSeq;
                     }
+                    else
+                    {
+                        Thread.MemoryBarrier();
+                        uint realmAssert = _view.ReadUInt32(28);
+                        if (realmAssert != 1U)
+                            throw new InvalidOperationException("Corrupted save_realm_assert in /dev/shm response!");
 
-                    byte[] txtBuf = new byte[364];
-                    _view.ReadArray(ResponseOffset + 148, txtBuf, 0, txtBuf.Length);
-                    int nulIdx = Array.IndexOf(txtBuf, (byte)0);
-                    int len = nulIdx >= 0 ? nulIdx : txtBuf.Length;
-                    resp.RationaleHeadline = len > 0 ? Encoding.UTF8.GetString(txtBuf, 0, len) : "";
-                    response = resp;
-                    return true;
+                        _lastSeenActSeq = actSeq;
+                        var cmd = (ShmOpcode)_view.ReadUInt32(32);
+                        int forkId = _view.ReadInt32(40);
+
+                        int verb = _view.ReadInt32(ResponseOffset + 0);
+                        int src = _view.ReadInt32(ResponseOffset + 4);
+                        int tgt = _view.ReadInt32(ResponseOffset + 8);
+
+                        var resp = new ShmPlannerResponse
+                        {
+                            Command = cmd,
+                            ForkSlotId = forkId,
+                            ChosenAction = new FactoredAction((AiVerb)Math.Clamp(verb, 0, 15), src, tgt),
+                            RootPWinFight = _view.ReadSingle(ResponseOffset + 12),
+                            RootPWinRun = _view.ReadSingle(ResponseOffset + 16),
+                            RootCvarKeepHp = _view.ReadSingle(ResponseOffset + 20),
+                            RootPredClearSec = _view.ReadSingle(ResponseOffset + 24)
+                        };
+
+                        int candOffset = ResponseOffset + 28;
+                        for (int i = 0; i < 5; i++)
+                        {
+                            int cBase = candOffset + i * 24;
+                            resp.TopCandidates[i] = new ShmCandidateMove
+                            {
+                                Verb = _view.ReadInt32(cBase + 0),
+                                Source = _view.ReadInt32(cBase + 4),
+                                Target = _view.ReadInt32(cBase + 8),
+                                Prior = _view.ReadSingle(cBase + 12),
+                                QValue = _view.ReadSingle(cBase + 16),
+                                Visits = _view.ReadSingle(cBase + 20)
+                            };
+                        }
+
+                        byte[] txtBuf = new byte[364];
+                        _view.ReadArray(ResponseOffset + 148, txtBuf, 0, txtBuf.Length);
+                        int nulIdx = Array.IndexOf(txtBuf, (byte)0);
+                        int len = nulIdx >= 0 ? nulIdx : txtBuf.Length;
+                        resp.RationaleHeadline = len > 0 ? Encoding.UTF8.GetString(txtBuf, 0, len) : "";
+                        response = resp;
+                        return true;
+                    }
                 }
 
                 if (DateTime.UtcNow.Ticks >= deadlineTicks)

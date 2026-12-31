@@ -177,7 +177,7 @@ class ShmRingBridge:
         self._last_obs_seq = 0
         self._last_act_seq = 0
 
-    def open(self, create: bool = True) -> Path:
+    def open(self, create: bool = True, consume_pending: bool = False) -> Path:
         self.close()
         flags = os.O_RDWR | (os.O_CREAT if create else 0)
         self._fd = os.open(str(self.path), flags, 0o600)
@@ -194,7 +194,10 @@ class ShmRingBridge:
         magic, ver, obs_seq, act_seq, *_ = self.HEADER_STRUCT.unpack_from(self._mm, 0)
         if ver != PROTOCOL_VERSION:
             raise ValueError(f"Unsupported CMRL protocol version: {ver}")
-        self._last_obs_seq = obs_seq
+        if consume_pending and obs_seq > act_seq:
+            self._last_obs_seq = max(0, obs_seq - 1)
+        else:
+            self._last_obs_seq = obs_seq
         self._last_act_seq = act_seq
         return self.path
 
@@ -273,7 +276,7 @@ class ShmRingBridge:
                 return None
             time.sleep(0.0005)
 
-    def write_action_response(self, pkt: PlannerActionPacket) -> int:
+    def write_action_response(self, pkt: PlannerActionPacket, for_obs_seq: int | None = None) -> int:
         if self._mm is None:
             raise RuntimeError("ShmRingBridge is not open")
 
@@ -302,23 +305,15 @@ class ShmRingBridge:
         rat_padded = rat_bytes + b"\x00" * (364 - len(rat_bytes))
         self._mm[RESPONSE_OFFSET + 148 : RESPONSE_OFFSET + 512] = rat_padded
 
-        magic, ver, obs_seq, prev_act_seq, flags, _, _, reward, _, seed, trial = self.HEADER_STRUCT.unpack_from(self._mm, 0)
-        new_act_seq = prev_act_seq + 1
-        self.HEADER_STRUCT.pack_into(
-            self._mm,
-            0,
-            magic,
-            ver,
-            obs_seq,
-            new_act_seq,
-            flags,
-            1,
-            int(pkt.opcode),
-            reward,
-            int(pkt.fork_slot_id),
-            seed,
-            trial,
-        )
+        prev_act_seq = struct.unpack_from("<Q", self._mm, 16)[0]
+        if for_obs_seq is not None and int(for_obs_seq) > 0:
+            new_act_seq = int(for_obs_seq)
+        else:
+            new_act_seq = prev_act_seq + 1
+        # Update only Python-owned response header fields so C#-owned obs_seq/flags/reward are never clobbered.
+        struct.pack_into("<II", self._mm, 28, 1, int(pkt.opcode))
+        struct.pack_into("<i", self._mm, 40, int(pkt.fork_slot_id))
+        struct.pack_into("<Q", self._mm, 16, new_act_seq)
         self._last_act_seq = new_act_seq
         return new_act_seq
 
